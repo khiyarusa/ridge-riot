@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Simple off-road car silhouette for Android 13+ themed icons. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M18,66 L22,56 C23,52 27,49 32,48 L39,47 L47,34 C49,30 53,28 58,28 L68,28 C73,28 77,31 79,35 L87,48 L92,50 C96,51 99,55 99,60 L99,65 C99,68 97,70 94,70 L22,70 C19,70 17,68 18,66 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M33,62 A10,10 0 1 0 33,82 A10,10 0 1 0 33,62 Z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M78,62 A10,10 0 1 0 78,82 A10,10 0 1 0 78,62 Z" />
+</vector>

@@ -1,0 +1,1183 @@
+package com.qoder.climbcar
+
+import android.app.Activity
+import android.app.ActivityManager
+import android.app.AlertDialog
+import android.content.Context
+import android.graphics.Canvas
+import android.graphics.RectF
+import android.os.Build
+import android.util.SparseIntArray
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.View
+import android.view.ViewGroup
+import android.widget.EditText
+import android.widget.FrameLayout
+import com.qoder.climbcar.audio.Haptics
+import com.qoder.climbcar.audio.SoundManager
+import com.qoder.climbcar.game.AchievementState
+import com.qoder.climbcar.game.Achievements
+import com.qoder.climbcar.game.Biome
+import com.qoder.climbcar.game.CarProfile
+import com.qoder.climbcar.game.Controls
+import com.qoder.climbcar.game.Daily
+import com.qoder.climbcar.game.DailySnapshot
+import com.qoder.climbcar.game.GameListener
+import com.qoder.climbcar.game.GameState
+import com.qoder.climbcar.game.GameWorld
+import com.qoder.climbcar.game.PlayerStats
+import com.qoder.climbcar.game.Terrain
+import com.qoder.climbcar.render.Fa
+import com.qoder.climbcar.render.Fonts
+import com.qoder.climbcar.render.GameRenderer
+import com.qoder.climbcar.render.MenuData
+import com.qoder.climbcar.render.MenuRenderer
+import com.qoder.climbcar.render.MenuTab
+import com.qoder.climbcar.render.QualityLevel
+import com.qoder.climbcar.render.UiLayout
+import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.min
+
+/**
+ * SurfaceView game loop with a modern garage shell and the run screen.
+ * Analogue pedals are vertical drag tracks; every touch keeps its own pointer id so
+ * gas and brake can be modulated at the same time.
+ */
+class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback, Runnable {
+
+    private companion object {
+        const val ZONE_NONE = 0
+        const val ZONE_BRAKE = 1
+        const val ZONE_GAS = 2
+        const val ZONE_SCALE = 100_000
+        const val VALUE_SCALE = 10_000
+    }
+
+    private enum class Screen {
+        MENU,
+        GAME
+    }
+
+    private val store = ProgressStore(context)
+    private val sound = SoundManager(context)
+    private val haptics = Haptics(context)
+
+    /** Serialises UI commands (restart/pause/menu) against the render thread. */
+    private val worldLock = Any()
+
+    private val gameRenderer = GameRenderer()
+    private val menuRenderer = MenuRenderer()
+
+    private var thread: Thread? = null
+
+    @Volatile
+    private var running = false
+
+    private var lastFrameNanos = 0L
+    private var menuTime = 0f
+
+    @Volatile
+    private var screen = Screen.MENU
+
+    @Volatile
+    private var world: GameWorld? = null
+
+    @Volatile
+    private var gas = 0f
+
+    @Volatile
+    private var brake = 0f
+
+    @Volatile
+    private var gasTarget = 0f
+
+    @Volatile
+    private var brakeTarget = 0f
+
+    @Volatile
+    private var coins = 0
+
+    @Volatile
+    private var best = 0f
+
+    @Volatile
+    private var ownedCars: Set<String> = emptySet()
+
+    @Volatile
+    private var soundEnabled = true
+
+    @Volatile
+    private var hapticsEnabled = true
+
+    @Volatile
+    private var selectedBiome = Biome.MEADOW
+
+    @Volatile
+    private var selectedCar = CarProfile.CORAL
+
+    @Volatile
+    private var completedGoals: Set<String> = emptySet()
+
+    @Volatile
+    private var menuTab = MenuTab.HOME
+
+    @Volatile
+    private var guidePage = 0
+
+    @Volatile
+    private var driverName = "راننده بی‌نام"
+
+    @Volatile
+    private var stats = PlayerStats()
+
+    @Volatile
+    private var achievements: List<AchievementState> = emptyList()
+
+    @Volatile
+    private var daily: DailySnapshot = DailySnapshot(Daily.of(Daily.todayEpochDay()), 0f, false)
+
+    @Volatile
+    private var quality = QualityLevel.HIGH
+
+    @Volatile
+    private var qualityAuto = true
+
+    @Volatile
+    private var sensitivityIndex = 1
+
+    @Volatile
+    private var coachText: String? = null
+
+    @Volatile
+    private var coachUntilNanos = 0L
+
+    @Volatile
+    private var tutorialStage = 0
+
+    @Volatile
+    private var viewMeters = 8f
+
+    /** True only when the activity (not the player) paused a running world. */
+    @Volatile
+    private var autoPaused = false
+
+    @Volatile
+    private var message: String? = null
+
+    @Volatile
+    private var messageUntilNanos = 0L
+
+    /** Short in-run banner for milestones and goals. */
+    @Volatile
+    private var notice: String? = null
+
+    @Volatile
+    private var noticeUntilNanos = 0L
+
+    /** Guards lifetime stats and rewards so a run is banked exactly once. */
+    private var runBanked = false
+
+    /** Achievement/daily text that should appear when the player returns to the menu. */
+    private var pendingRewardText: String? = null
+
+    private val zones = SparseIntArray()
+
+    private val listener = object : GameListener {
+        override fun onCoinCollected(amount: Int) {
+            store.addCoins(amount)
+            coins = store.coins
+            sound.playCoin()
+            haptics.coin()
+        }
+
+        override fun onLanding(impact: Float) {
+            sound.playLand(impact)
+            if (impact > 4.5f) haptics.land(impact)
+        }
+
+        override fun onTrick(flips: Int, airTime: Float, coins: Int) {
+            sound.playWhoosh()
+            haptics.tick(12L, 90)
+        }
+
+        override fun onCrash(distance: Float, coins: Int, newRecord: Boolean) {
+            store.recordBest(distance)
+            best = store.bestDistance
+            sound.playCrash()
+            sound.stopEngine()
+            haptics.crash()
+            val current = world
+            if (current != null) {
+                synchronized(worldLock) {
+                    bankRun(current, crashed = true)
+                }
+            }
+            refreshProfile()
+        }
+
+        override fun onGoalCompleted(coins: Int) {
+            val biome = world?.biome ?: selectedBiome
+            store.markGoalCompleted(biome)
+            completedGoals = store.completedGoalIds()
+            message = "هدف ${biome.label} ترکید! +${Fa.number(coins)} سکه"
+            messageUntilNanos = System.nanoTime() + 5_000_000_000L
+            showNotice("هدف ${biome.label} ترکید! +${Fa.number(coins)} سکه", 3.4f)
+            sound.playUnlock()
+            haptics.tick(26L, 150)
+        }
+
+        override fun onMilestone(meters: Int, coins: Int) {
+            showNotice("${Fa.number(meters)} متر ترکید! +${Fa.number(coins)} سکه", 2.2f)
+            sound.playMilestone()
+            haptics.tick(7L, 55)
+        }
+    }
+
+    init {
+        Fonts.load(context)
+        holder.addCallback(this)
+        isFocusable = true
+        keepScreenOn = true
+
+        best = store.bestDistance
+        coins = store.coins
+        soundEnabled = store.soundEnabled
+        hapticsEnabled = store.hapticsEnabled
+        ownedCars = store.ownedCarIds()
+        completedGoals = store.completedGoalIds()
+
+        selectedBiome = store.selectedBiome
+        if (best < selectedBiome.unlockDistance) selectedBiome = Biome.MEADOW
+        selectedCar = store.selectedCar
+        if (!ownedCars.contains(selectedCar.id)) selectedCar = CarProfile.CORAL
+        driverName = store.driverName
+        sensitivityIndex = store.sensitivityIndex
+
+        val savedQuality = store.qualityId
+        qualityAuto = savedQuality < 0
+        quality = if (qualityAuto) detectQuality() else QualityLevel.fromId(savedQuality)
+        applyQuality()
+
+        sound.enabled = soundEnabled
+        haptics.enabled = hapticsEnabled
+        gameRenderer.soundEnabled = soundEnabled
+        refreshProfile()
+    }
+
+    // ------------------------------------------------------------- lifecycle
+
+    override fun surfaceCreated(holder: SurfaceHolder) {
+        startLoop()
+    }
+
+    override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) = Unit
+
+    override fun surfaceDestroyed(holder: SurfaceHolder) {
+        stopLoop()
+    }
+
+    fun pauseGame() {
+        stopLoop()
+        cancelInput()
+        synchronized(worldLock) {
+            val current = world
+            if (current != null && current.state == GameState.RUNNING) {
+                current.pause()
+                store.recordBest(current.distance)
+                best = store.bestDistance
+                current.setBest(store.bestDistance)
+                autoPaused = true
+            }
+        }
+        sound.stopEngine()
+    }
+
+    fun resumeGame() {
+        synchronized(worldLock) {
+            val current = world
+            if (screen == Screen.GAME && current != null && current.state == GameState.PAUSED && autoPaused) {
+                current.resume()
+                autoPaused = false
+                sound.startEngine()
+            }
+        }
+        if (holder.surface.isValid) {
+            startLoop()
+        }
+    }
+
+    fun release() {
+        stopLoop()
+        synchronized(worldLock) {
+            val current = world
+            if (current != null && !runBanked) {
+                bankRun(current, crashed = current.state == GameState.CRASHED)
+            }
+            sound.release()
+        }
+    }
+
+    /** Returns true when the back press was consumed by the game UI. */
+    fun handleBack(): Boolean {
+        if (screen == Screen.MENU) {
+            if (menuTab != MenuTab.HOME) {
+                menuTab = MenuTab.HOME
+                sound.playClick()
+                return true
+            }
+            return false
+        }
+        val current = world
+        when (current?.state) {
+            GameState.RUNNING -> pauseRun()
+            else -> goToMenu()
+        }
+        return true
+    }
+
+    private fun startLoop() {
+        if (running) return
+        running = true
+        lastFrameNanos = System.nanoTime()
+        thread = Thread(this, "RidgeRiotLoop").also { it.start() }
+    }
+
+    private fun stopLoop() {
+        running = false
+        val current = thread
+        thread = null
+        if (current != null && current != Thread.currentThread()) {
+            try {
+                current.join(700)
+            } catch (ignored: InterruptedException) {
+            }
+        }
+    }
+
+    override fun run() {
+        while (running) {
+            val frameStart = System.nanoTime()
+            val dt = ((frameStart - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.08f)
+            lastFrameNanos = frameStart
+
+            val w = width.toFloat()
+            val h = height.toFloat()
+            if (w <= 0f || h <= 0f) {
+                sleepBriefly()
+                continue
+            }
+
+            synchronized(worldLock) {
+                val live = world
+                if (screen == Screen.GAME && live != null) {
+                    val inputRate = 1f - exp(-20f * dt)
+                    gas += (gasTarget - gas) * inputRate
+                    brake += (brakeTarget - brake) * inputRate
+                    if (gas < 0.002f) gas = 0f
+                    if (brake < 0.002f) brake = 0f
+
+                    val targetMeters = 8.2f + 2.4f * (live.car.speed / 26f).coerceIn(0f, 1f)
+                    viewMeters += (targetMeters - viewMeters) * (1f - exp(-3.2f * dt))
+                    val ppm = h / viewMeters
+                    live.update(dt, gas, brake, w / ppm, h / ppm)
+                    updateCoach(live)
+                    if (live.state == GameState.RUNNING) {
+                        sound.updateDrive(
+                            live.car.speedKmh,
+                            gas,
+                            max(live.car.rearSlipSpeed, live.car.frontSlipSpeed),
+                            live.car.rearGrounded || live.car.frontGrounded,
+                            live.car.rpm,
+                            live.car.gear
+                        )
+                    }
+                } else if (screen == Screen.MENU) {
+                    menuTime += dt
+                    gas = 0f
+                    brake = 0f
+                }
+            }
+
+            if (!holder.surface.isValid) {
+                sleepBriefly()
+                continue
+            }
+
+            var canvas: Canvas? = null
+            try {
+                synchronized(worldLock) {
+                    canvas = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        holder.lockHardwareCanvas()
+                    } else {
+                        holder.lockCanvas()
+                    }
+                    val drawWorld = world
+                    if (canvas != null) {
+                        if (screen == Screen.GAME && drawWorld != null) {
+                            gameRenderer.draw(
+                                canvas!!,
+                                drawWorld,
+                                w,
+                                h,
+                                gas,
+                                brake,
+                                viewMeters,
+                                activeCoach(),
+                                activeNotice(),
+                                quality
+                            )
+                        } else {
+                            menuRenderer.draw(canvas!!, buildMenuData(), w, h, menuTime)
+                        }
+                    }
+                }
+            } catch (ignored: Exception) {
+                // The surface can disappear between the validity check and lockCanvas.
+            } finally {
+                if (canvas != null) {
+                    try {
+                        holder.unlockCanvasAndPost(canvas)
+                    } catch (ignored: Exception) {
+                    }
+                }
+            }
+
+            val elapsedMs = (System.nanoTime() - frameStart) / 1_000_000L
+            val budget = if (screen == Screen.GAME) quality.targetFrameMs else 16L
+            val sleepMs = budget - elapsedMs
+            if (sleepMs > 0L) {
+                try {
+                    Thread.sleep(sleepMs)
+                } catch (ignored: InterruptedException) {
+                    return
+                }
+            }
+        }
+    }
+
+    private fun sleepBriefly() {
+        try {
+            Thread.sleep(10)
+        } catch (ignored: InterruptedException) {
+        }
+    }
+
+    private fun updateCoach(world: GameWorld) {
+        if (store.tutorialSeen) {
+            coachText = null
+            return
+        }
+        when (tutorialStage) {
+            0 -> {
+                if (world.state == GameState.RUNNING && world.distance < 14f) {
+                    if (activeCoach() == null) {
+                        showCoach("خط گاز رو با انگشت بکش بالا، داداش", 5.2f)
+                    }
+                } else {
+                    tutorialStage = 1
+                    coachText = null
+                }
+            }
+
+            1 -> {
+                if (world.state == GameState.RUNNING && world.airTime > 0.24f) {
+                    showCoach("تو هوا فرمان نداری؛ گاز و ترمز فقط چرخ رو می‌چرخونن", 4.2f)
+                    tutorialStage = 2
+                }
+            }
+
+            2 -> {
+                if (world.state == GameState.RUNNING && !world.car.isAirborne &&
+                    world.bestAirTime > 0.5f
+                ) {
+                    showCoach("زاویه صاف قبل از پرش = فرود نرم. تو هوا کاری دستت نیست.", 4.2f)
+                    tutorialStage = 3
+                    store.tutorialSeen = true
+                }
+            }
+        }
+    }
+
+    private fun activeCoach(): String? {
+        if (coachText == null) return null
+        return if (System.nanoTime() < coachUntilNanos) coachText else null
+    }
+
+    private fun activeNotice(): String? {
+        if (notice == null) return null
+        return if (System.nanoTime() < noticeUntilNanos) notice else null
+    }
+
+    private fun showNotice(text: String, seconds: Float) {
+        notice = text
+        noticeUntilNanos = System.nanoTime() + (seconds * 1_000_000_000L).toLong()
+    }
+
+    private fun showCoach(text: String, seconds: Float) {
+        coachText = text
+        coachUntilNanos = System.nanoTime() + (seconds * 1_000_000_000L).toLong()
+    }
+
+    // ------------------------------------------------------------- menu data
+
+    private fun buildMenuData(): MenuData {
+        val remaining = (messageUntilNanos - System.nanoTime()) / 1_000_000_000f
+        val messageText = if (remaining > 0f) message else null
+        val life = if (remaining > 0.6f) 1f else (remaining / 0.6f).coerceIn(0f, 1f)
+        return MenuData(
+            tab = menuTab,
+            biome = selectedBiome,
+            profile = selectedCar,
+            coins = coins,
+            best = best,
+            runsPlayed = stats.runs,
+            ownedCarIds = ownedCars,
+            completedGoals = completedGoals,
+            soundEnabled = soundEnabled,
+            hapticsEnabled = hapticsEnabled,
+            driverName = driverName,
+            stats = stats,
+            achievements = achievements,
+            daily = daily,
+            quality = quality,
+            qualityAuto = qualityAuto,
+            sensitivityIndex = sensitivityIndex,
+            guidePage = guidePage,
+            message = messageText,
+            messageLife = life
+        )
+    }
+
+    private fun refreshProfile() {
+        best = store.bestDistance
+        coins = store.coins
+        ownedCars = store.ownedCarIds()
+        completedGoals = store.completedGoalIds()
+        driverName = store.driverName
+        stats = store.playerStats()
+        achievements = Achievements.states(stats, store.claimedAchievementIds())
+        daily = store.dailySnapshot()
+        sensitivityIndex = store.sensitivityIndex
+    }
+
+    private fun refreshRewardsOnly() {
+        coins = store.coins
+        best = store.bestDistance
+        stats = store.playerStats()
+        achievements = Achievements.states(stats, store.claimedAchievementIds())
+        daily = store.dailySnapshot()
+    }
+
+    // ---------------------------------------------------------------- screens
+
+    private fun startGame() {
+        val terrain = Terrain(seed = 2024 + selectedBiome.seedOffset, biome = selectedBiome)
+        val newWorld = GameWorld(terrain, selectedCar)
+        newWorld.setBest(store.bestDistance)
+        newWorld.listener = listener
+        newWorld.particleScale = quality.particleScale
+        newWorld.trackLimit = quality.trackLimit
+        newWorld.startRun()
+
+        synchronized(worldLock) {
+            world = newWorld
+            screen = Screen.GAME
+            cancelInput()
+            autoPaused = false
+            message = null
+            viewMeters = 8f
+            tutorialStage = 0
+            coachText = null
+            notice = null
+            runBanked = false
+            pendingRewardText = null
+            store.recordRun()
+            gameRenderer.soundEnabled = soundEnabled
+            gameRenderer.quality = quality
+        }
+
+        sound.enabled = soundEnabled
+        haptics.enabled = hapticsEnabled
+        sound.startEngine()
+        sound.playStart()
+        haptics.tick(10L, 80)
+    }
+
+    private fun restartRun() {
+        synchronized(worldLock) {
+            val current = world ?: return
+            if (!runBanked) bankRun(current, crashed = current.state == GameState.CRASHED)
+            current.restart()
+            current.particleScale = quality.particleScale
+            current.trackLimit = quality.trackLimit
+            cancelInput()
+            autoPaused = false
+            viewMeters = 8f
+            if (!store.tutorialSeen) {
+                tutorialStage = 0
+            }
+            coachText = null
+            notice = null
+            runBanked = false
+            store.recordRun()
+        }
+        sound.startEngine()
+        sound.playStart()
+        haptics.tick(8L, 70)
+    }
+
+    private fun pauseRun() {
+        synchronized(worldLock) {
+            val current = world ?: return
+            if (current.state != GameState.RUNNING) return
+            current.pause()
+            autoPaused = false
+            cancelInput()
+            store.recordBest(current.distance)
+            best = store.bestDistance
+            current.setBest(store.bestDistance)
+        }
+        sound.stopEngine()
+        haptics.tick(8L, 70)
+    }
+
+    private fun resumeRun() {
+        synchronized(worldLock) {
+            val current = world ?: return
+            current.resume()
+            autoPaused = false
+        }
+        sound.startEngine()
+        haptics.tick(8L, 60)
+    }
+
+    private fun goToMenu() {
+        var summary: String? = null
+        synchronized(worldLock) {
+            val current = world
+            if (current != null) {
+                val distance = current.distance
+                val runCoins = current.runCoins
+                if (!runBanked) bankRun(current, crashed = current.state == GameState.CRASHED)
+                store.recordBest(max(current.bestDistance, distance))
+                if (distance >= 5f) {
+                    summary = "این دور ${Fa.number(distance.toInt())} متر و ${Fa.number(runCoins)} سکه بود. دوباره بزن!"
+                }
+            }
+            val reward = pendingRewardText
+            pendingRewardText = null
+            if (reward != null) {
+                summary = if (summary == null) reward else "$summary  •  $reward"
+            }
+            sound.stopEngine()
+            cancelInput()
+            world = null
+            screen = Screen.MENU
+            helpReset()
+            viewMeters = 8f
+            menuTime = 0f
+            message = null
+            messageUntilNanos = 0L
+            refreshProfile()
+        }
+        summary?.let { showMessage(it) }
+    }
+
+    private fun helpReset() {
+        coachText = null
+        notice = null
+    }
+
+    private fun bankRun(current: GameWorld, crashed: Boolean): String? {
+        if (runBanked) return null
+        runBanked = true
+        val distance = max(0f, current.distance)
+        store.recordBest(distance)
+        store.recordRunEnd(
+            distance = distance,
+            airTime = current.totalAirTime,
+            jumps = current.jumpCount,
+            flips = current.flipCount,
+            topSpeedKmh = current.topSpeedKmh,
+            crashed = crashed
+        )
+        val newly = store.claimAchievements()
+        val dailyResult = store.recordDailyRun(
+            day = Daily.todayEpochDay(),
+            distance = distance,
+            runCoins = current.runCoins,
+            airTime = current.totalAirTime,
+            topSpeedKmh = current.topSpeedKmh
+        )
+        refreshRewardsOnly()
+        var reward = ""
+        if (newly.isNotEmpty()) {
+            sound.playAchievement()
+            haptics.tick(30L, 160)
+            val total = newly.sumOf { it.reward }
+            reward = if (newly.size == 1) {
+                "نشان «${newly[0].title}» باز شد! +${Fa.number(total)} سکه"
+            } else {
+                "${Fa.number(newly.size)} نشان باز شد! +${Fa.number(total)} سکه"
+            }
+        }
+        if (dailyResult != null) {
+            sound.playDaily()
+            haptics.tick(24L, 140)
+            val dailyText = "چالش امروز زدی! +${Fa.number(dailyResult.reward)} سکه"
+            reward = if (reward.isEmpty()) dailyText else "$reward  •  $dailyText"
+        }
+        if (reward.isNotEmpty()) pendingRewardText = reward
+        return reward
+    }
+
+    private fun toggleSound() {
+        soundEnabled = !soundEnabled
+        store.soundEnabled = soundEnabled
+        sound.enabled = soundEnabled
+        gameRenderer.soundEnabled = soundEnabled
+        if (soundEnabled) {
+            sound.playClick()
+            haptics.tick(8L, 60)
+            if (screen == Screen.GAME && world?.state == GameState.RUNNING) {
+                sound.startEngine()
+            }
+        } else {
+            sound.stopEngine()
+        }
+    }
+
+    private fun toggleHaptics() {
+        hapticsEnabled = !hapticsEnabled
+        store.hapticsEnabled = hapticsEnabled
+        haptics.enabled = hapticsEnabled
+        if (hapticsEnabled) haptics.tick(10L, 70)
+        sound.playTick()
+    }
+
+    private fun selectQuality(index: Int) {
+        if (index == 4) {
+            qualityAuto = true
+            store.qualityId = -1
+            quality = detectQuality()
+        } else {
+            val level = QualityLevel.values().getOrNull(index) ?: return
+            qualityAuto = false
+            quality = level
+            store.qualityId = level.id
+        }
+        applyQuality()
+        sound.playTick()
+        haptics.tick(10L, 70)
+        showMessage("گرافیک: ${quality.label} • ${quality.description}", 3.4f)
+    }
+
+    private fun applyQuality() {
+        gameRenderer.quality = quality
+        world?.particleScale = quality.particleScale
+        world?.trackLimit = quality.trackLimit
+    }
+
+    private fun detectQuality(): QualityLevel {
+        val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        val metrics = context.resources.displayMetrics
+        return QualityLevel.autoDetect(
+            isLowRamDevice = activityManager?.isLowRamDevice ?: false,
+            maxMemoryMb = activityManager?.memoryClass ?: 256,
+            smallestScreenPx = min(metrics.widthPixels, metrics.heightPixels)
+        )
+    }
+
+    private fun showMessage(text: String, seconds: Float = 3.4f) {
+        message = text
+        messageUntilNanos = System.nanoTime() + (seconds * 1_000_000_000L).toLong()
+    }
+
+    // ------------------------------------------------------------------ input
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_UP) {
+            performClick()
+        }
+        if (screen == Screen.MENU) {
+            if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                handleMenuTap(event.x, event.y)
+            }
+            return true
+        }
+
+        val current = world ?: return true
+        when (current.state) {
+            GameState.PAUSED -> {
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    handlePauseTap(event.x, event.y)
+                }
+                return true
+            }
+
+            GameState.CRASHED -> {
+                if (event.actionMasked == MotionEvent.ACTION_DOWN) {
+                    handleCrashTap(event.x, event.y)
+                }
+                return true
+            }
+
+            else -> Unit
+        }
+
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                val layout = UiLayout.game(width.toFloat(), height.toFloat())
+                if (layout.pause.contains(event.x, event.y)) {
+                    pauseRun()
+                } else {
+                    assignSlider(event.getPointerId(0), event.getX(0), event.getY(0))
+                }
+            }
+
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                val index = event.actionIndex
+                assignSlider(event.getPointerId(index), event.getX(index), event.getY(index))
+            }
+
+            MotionEvent.ACTION_MOVE -> {
+                val layout = UiLayout.game(width.toFloat(), height.toFloat())
+                val exponent = Controls.exponentFor(sensitivityIndex)
+                val gasTop = layout.gasTrack.top
+                val gasBottom = layout.gasTrack.bottom
+                val brakeTop = layout.brakeTrack.top
+                val brakeBottom = layout.brakeTrack.bottom
+                for (index in 0 until event.pointerCount) {
+                    val id = event.getPointerId(index)
+                    val encoded = zones.get(id, -1)
+                    if (encoded < 0) continue
+                    val zone = encoded / ZONE_SCALE
+                    val y = event.getY(index)
+                    val value = when (zone) {
+                        ZONE_GAS -> Controls.pedalValue(y, gasTop, gasBottom, exponent)
+                        ZONE_BRAKE -> Controls.pedalValue(y, brakeTop, brakeBottom, exponent)
+                        else -> 0f
+                    }
+                    zones.put(id, encode(zone, value))
+                }
+            }
+
+            MotionEvent.ACTION_POINTER_UP -> {
+                zones.delete(event.getPointerId(event.actionIndex))
+            }
+
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                zones.clear()
+            }
+        }
+        updateInputTargets()
+        return true
+    }
+
+    override fun performClick(): Boolean {
+        super.performClick()
+        return true
+    }
+
+    private fun handleMenuTap(x: Float, y: Float) {
+        val layout = UiLayout.menu(width.toFloat(), height.toFloat())
+
+        val tabIndex = layout.tabIndexAt(x, y)
+        if (tabIndex >= 0) {
+            val tab = MenuTab.values()[tabIndex]
+            if (tab != menuTab) {
+                menuTab = tab
+                if (tab == MenuTab.GUIDE) guidePage = 0
+                sound.playTick()
+                haptics.tick(6L, 45)
+                refreshProfile()
+            }
+            return
+        }
+
+        if (layout.sound.contains(x, y)) {
+            toggleSound()
+            return
+        }
+
+        if (layout.start.contains(x, y)) {
+            sound.playClick()
+            startGame()
+            return
+        }
+
+        when (menuTab) {
+            MenuTab.HOME -> {
+                if (layout.homeProfile.contains(x, y)) {
+                    menuTab = MenuTab.PROFILE
+                    sound.playTick()
+                    return
+                }
+                val biomeIndex = layout.biomeIndexAt(x, y)
+                if (biomeIndex >= 0) {
+                    val biome = Biome.values()[biomeIndex]
+                    if (best >= biome.unlockDistance) {
+                        if (biome != selectedBiome) {
+                            selectedBiome = biome
+                            store.selectedBiome = biome
+                            sound.playClick()
+                            haptics.tick(8L, 60)
+                        }
+                    } else {
+                        showMessage("تا ${Fa.number(biome.unlockDistance.toInt())} متر برو، بعدش این محیط باز می‌شه")
+                        sound.playClick()
+                    }
+                }
+            }
+
+            MenuTab.GARAGE -> {
+                val carIndex = layout.carIndexAt(x, y)
+                if (carIndex >= 0) {
+                    val profile = CarProfile.values()[carIndex]
+                    if (ownedCars.contains(profile.id)) {
+                        if (profile != selectedCar) {
+                            selectedCar = profile
+                            store.selectedCar = profile
+                            sound.playClick()
+                            haptics.tick(8L, 60)
+                        }
+                    } else if (store.purchase(profile)) {
+                        coins = store.coins
+                        ownedCars = store.ownedCarIds()
+                        selectedCar = profile
+                        store.selectedCar = profile
+                        sound.playPurchase()
+                        haptics.tick(20L, 130)
+                        val badge = claimNow()
+                        if (badge == null) {
+                            showMessage("${profile.label} خریداری شد. حالا بترکون!")
+                        }
+                    } else {
+                        showMessage("${Fa.number(profile.price - coins)} سکه کم داری، برو چند تا جمع کن")
+                        sound.playClick()
+                    }
+                }
+            }
+
+            MenuTab.PROFILE -> {
+                if (layout.editName.contains(x, y)) {
+                    sound.playClick()
+                    showRenameDialog()
+                }
+            }
+
+            MenuTab.ACHIEVEMENTS -> Unit
+
+            MenuTab.SETTINGS -> {
+                when {
+                    layout.soundToggle.contains(x, y) -> toggleSound()
+                    layout.hapticsToggle.contains(x, y) -> toggleHaptics()
+                    layout.resetTutorial.contains(x, y) -> {
+                        store.tutorialSeen = false
+                        tutorialStage = 0
+                        sound.playTick()
+                        showMessage("آموزش دوباره روشن شد؛ از اول یاد بگیر.", 3f)
+                    }
+
+                    layout.resetProgress.contains(x, y) -> showResetDialog()
+                    else -> {
+                        val qualityIndex = layout.qualityIndexAt(x, y)
+                        if (qualityIndex >= 0) {
+                            selectQuality(qualityIndex)
+                            return
+                        }
+                        val sensIndex = layout.sensitivityIndexAt(x, y)
+                        if (sensIndex >= 0) {
+                            sensitivityIndex = sensIndex
+                            store.sensitivityIndex = sensIndex
+                            sound.playTick()
+                            haptics.tick(8L, 55)
+                        }
+                    }
+                }
+            }
+
+            MenuTab.GUIDE -> {
+                when {
+                    layout.guidePrev.contains(x, y) -> {
+                        if (guidePage > 0) guidePage -= 1
+                        sound.playTick()
+                    }
+
+                    layout.guideNext.contains(x, y) -> {
+                        if (guidePage < 3) {
+                            guidePage += 1
+                        } else {
+                            menuTab = MenuTab.HOME
+                            guidePage = 0
+                        }
+                        sound.playTick()
+                    }
+                }
+            }
+        }
+    }
+
+    private fun claimNow(): String? {
+        val newly = store.claimAchievements()
+        if (newly.isEmpty()) return null
+        refreshRewardsOnly()
+        sound.playAchievement()
+        haptics.tick(30L, 160)
+        val total = newly.sumOf { it.reward }
+        showMessage("نشان باز شد! +${Fa.number(total)} سکه", 3.2f)
+        return ""
+    }
+
+    private fun handlePauseTap(x: Float, y: Float) {
+        val layout = UiLayout.game(width.toFloat(), height.toFloat())
+        when {
+            layout.pauseResume.contains(x, y) -> {
+                sound.playClick()
+                resumeRun()
+            }
+
+            layout.pauseRestart.contains(x, y) -> {
+                sound.playClick()
+                restartRun()
+            }
+
+            layout.pauseMenu.contains(x, y) -> {
+                sound.playClick()
+                goToMenu()
+            }
+
+            layout.pauseSound.contains(x, y) -> {
+                toggleSound()
+            }
+        }
+    }
+
+    private fun handleCrashTap(x: Float, y: Float) {
+        val current = world ?: return
+        if (current.elapsed - current.crashAt < 0.55f) return
+        val layout = UiLayout.game(width.toFloat(), height.toFloat())
+        when {
+            layout.crashRestart.contains(x, y) -> {
+                sound.playClick()
+                restartRun()
+            }
+
+            layout.crashMenu.contains(x, y) -> {
+                sound.playClick()
+                goToMenu()
+            }
+        }
+    }
+
+    private fun assignSlider(pointerId: Int, x: Float, y: Float) {
+        val heightF = height.toFloat()
+        val layout = UiLayout.game(width.toFloat(), heightF)
+        val exponent = Controls.exponentFor(sensitivityIndex)
+        val gasBounds = expanded(layout.gasTrack, heightF)
+        val brakeBounds = expanded(layout.brakeTrack, heightF)
+        when {
+            gasBounds.contains(x, y) -> {
+                val value = Controls.pedalValue(y, layout.gasTrack.top, layout.gasTrack.bottom, exponent)
+                zones.put(pointerId, encode(ZONE_GAS, value))
+            }
+
+            brakeBounds.contains(x, y) -> {
+                val value = Controls.pedalValue(y, layout.brakeTrack.top, layout.brakeTrack.bottom, exponent)
+                zones.put(pointerId, encode(ZONE_BRAKE, value))
+            }
+        }
+    }
+
+    private fun expanded(track: RectF, heightF: Float): RectF {
+        val padX = heightF * 0.055f
+        val padTop = heightF * 0.045f
+        val padBottom = heightF * 0.015f
+        return RectF(track.left - padX, track.top - padTop, track.right + padX, track.bottom + padBottom)
+    }
+
+    private fun encode(zone: Int, value: Float): Int =
+        zone * ZONE_SCALE + (value.coerceIn(0f, 1f) * VALUE_SCALE).toInt()
+
+    private fun updateInputTargets() {
+        var gasValue = 0f
+        var brakeValue = 0f
+        for (i in 0 until zones.size()) {
+            val encoded = zones.valueAt(i)
+            val zone = encoded / ZONE_SCALE
+            val value = (encoded % ZONE_SCALE) / VALUE_SCALE.toFloat()
+            when (zone) {
+                ZONE_GAS -> gasValue = max(gasValue, value)
+                ZONE_BRAKE -> brakeValue = max(brakeValue, value)
+            }
+        }
+        gasTarget = gasValue
+        brakeTarget = brakeValue
+    }
+
+    private fun cancelInput() {
+        zones.clear()
+        gasTarget = 0f
+        brakeTarget = 0f
+        gas = 0f
+        brake = 0f
+    }
+
+    // ---------------------------------------------------------------- dialogs
+
+    private fun showRenameDialog() {
+        val activity = context as? Activity ?: return
+        val input = EditText(activity).apply {
+            setText(store.driverName)
+            hint = "اسمت رو بنویس"
+            isSingleLine = true
+            textSize = 18f
+            gravity = Gravity.CENTER
+            textDirection = View.TEXT_DIRECTION_RTL
+            setTextAlignment(View.TEXT_ALIGNMENT_CENTER)
+            setSelection(text.length)
+        }
+        val container = FrameLayout(activity).apply {
+            setPadding(dp(24), dp(8), dp(24), 0)
+            addView(input, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        AlertDialog.Builder(activity)
+            .setTitle("اسم راننده")
+            .setView(container)
+            .setPositiveButton("ذخیره") { _, _ ->
+                store.renameDriver(input.text.toString())
+                driverName = store.driverName
+                sound.playTick()
+                haptics.tick(8L, 55)
+                showMessage("اسمت شد ${store.driverName}. حالا باکلاس شدی.", 3f)
+            }
+            .setNegativeButton("بی‌خیال", null)
+            .show()
+    }
+
+    private fun showResetDialog() {
+        val activity = context as? Activity ?: return
+        AlertDialog.Builder(activity)
+            .setTitle("پاک کردن همه‌چیز؟")
+            .setMessage("همه سکه‌ها، ماشین‌ها، رکوردها و نشان‌ها می‌رن. اسم و تنظیمات می‌مونه. مطمئنی؟")
+            .setPositiveButton("آره، پاک کن") { _, _ ->
+                store.clearProgress()
+                selectedBiome = Biome.MEADOW
+                selectedCar = CarProfile.CORAL
+                achievements = Achievements.states(PlayerStats(), emptySet())
+                refreshProfile()
+                applyQuality()
+                sound.playPurchase()
+                haptics.tick(26L, 150)
+                showMessage("همه‌چیز ریست شد. از صفر شروع کن، قهرمان.", 3.6f)
+            }
+            .setNegativeButton("نه، ولش کن", null)
+            .show()
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+}

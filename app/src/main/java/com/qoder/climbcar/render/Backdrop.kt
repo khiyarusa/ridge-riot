@@ -1,0 +1,577 @@
+package com.qoder.climbcar.render
+
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
+import com.qoder.climbcar.game.Biome
+import com.qoder.climbcar.game.Weather
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.sin
+
+/**
+ * Layered, parallax sky shared by the menu and the run.  A single build draws the
+ * same world at every graphics preset: [layers] and [detail] decide how many ridge
+ * bands, cloud puffs and weather flecks survive the frame budget.
+ *
+ * Everything is Canvas vector work, so there is nothing to decode and every layer
+ * stays crisp on a 1440p phone.
+ */
+class Backdrop {
+
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
+    private val ridgePath = Path()
+    private val ridgeTopPath = Path()
+    private val path = Path()
+    private val rect = RectF()
+
+    private var skyGradient: LinearGradient? = null
+    private var skyKeyBiome: Biome? = null
+    private var skyKeyWidth = -1f
+    private var skyKeyHeight = -1f
+
+    private var sunHalo: RadialGradient? = null
+    private var sunMid: RadialGradient? = null
+    private var sunKeyBiome: Biome? = null
+    private var sunKeyHeight = -1f
+
+    private var gradeShader: LinearGradient? = null
+    private var gradeKeyBiome: Biome? = null
+    private var gradeKeyHeight = -1f
+
+    private var groundFog: LinearGradient? = null
+    private var fogKeyBiome: Biome? = null
+    private var fogKeyHeight = -1f
+
+    private var counterLight: LinearGradient? = null
+    private var counterKeyBiome: Biome? = null
+    private var counterKeyHeight = -1f
+
+    // ------------------------------------------------------------------- sky
+
+    fun drawSky(
+        canvas: Canvas,
+        biome: Biome,
+        width: Float,
+        height: Float,
+        time: Float,
+        cameraX: Float,
+        layers: Int = 5,
+        detail: Float = 1f
+    ) {
+        val palette = Atmosphere.palette(biome)
+        val bandCount = layers.coerceIn(2, 6)
+        val detailScale = detail.coerceIn(0.3f, 1.6f)
+
+        drawSkyWash(canvas, biome, palette, width, height)
+        if (detailScale > 0.62f) drawStars(canvas, biome, width, height, time, detailScale)
+        drawSun(canvas, biome, palette, width, height, time, bandCount)
+        drawCloudDeck(canvas, palette, width, height, time, cameraX, bandCount, detailScale)
+        drawBirds(canvas, biome, width, height, time, detailScale)
+        drawRidges(canvas, biome, palette, width, height, cameraX, bandCount, detailScale)
+        drawHorizonHaze(canvas, biome, palette, width, height, time)
+    }
+
+    private fun drawSkyWash(
+        canvas: Canvas,
+        biome: Biome,
+        palette: SkyPalette,
+        width: Float,
+        height: Float
+    ) {
+        if (skyGradient == null || skyKeyBiome != biome || skyKeyWidth != width || skyKeyHeight != height) {
+            skyGradient = LinearGradient(
+                0f, 0f, 0f, height * 0.78f,
+                intArrayOf(palette.skyTop, palette.skyUpper, palette.skyMid, palette.skyLow),
+                floatArrayOf(0f, 0.34f, 0.68f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            skyKeyBiome = biome
+            skyKeyWidth = width
+            skyKeyHeight = height
+        }
+        fill.shader = skyGradient
+        fill.style = Paint.Style.FILL
+        canvas.drawRect(0f, 0f, width, height, fill)
+        fill.shader = null
+
+        // Warm counter-light near the horizon keeps the lower sky from going flat.
+        // A gradient, not a flat rect: a hard band would read as a seam in the sky.
+        if (counterLight == null || counterKeyBiome != biome || counterKeyHeight != height) {
+            counterLight = LinearGradient(
+                0f, height * 0.40f, 0f, height * 0.74f,
+                intArrayOf(
+                    withAlpha(palette.skyLow, 0x00),
+                    withAlpha(palette.skyLow, 0x30),
+                    withAlpha(palette.skyLow, 0x00)
+                ),
+                floatArrayOf(0f, 0.52f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            counterKeyBiome = biome
+            counterKeyHeight = height
+        }
+        fill.shader = counterLight
+        canvas.drawRect(0f, height * 0.40f, width, height * 0.74f, fill)
+        fill.shader = null
+    }
+
+    private fun drawStars(
+        canvas: Canvas,
+        biome: Biome,
+        width: Float,
+        height: Float,
+        time: Float,
+        detail: Float
+    ) {
+        // The meadow is broad daylight, so it gets no stars at all; dusk and the
+        // deep snow sky both carry a few readable points instead.
+        if (biome == Biome.MEADOW) return
+        val count = (18 * detail).toInt().coerceIn(10, 28)
+        for (i in 0 until count) {
+            val seed = hash01(i * 7.13f + 2.1f)
+            val seed2 = hash01(i * 3.71f + 8.4f)
+            val x = seed * width
+            val y = seed2 * height * 0.42f
+            val twinkle = 0.45f + 0.55f * (0.5f + 0.5f * sin(time * 1.3f + i * 1.7f))
+            val r = height * (0.0012f + hash01(i * 9.3f) * 0.0018f) * detail
+            fill.color = Color.argb((50 * twinkle).toInt(), 255, 250, 235)
+            canvas.drawCircle(x, y, r * 2.4f, fill)
+            fill.color = Color.argb((190 * twinkle).toInt(), 255, 250, 235)
+            canvas.drawCircle(x, y, r, fill)
+        }
+    }
+
+    private fun drawSun(
+        canvas: Canvas,
+        biome: Biome,
+        palette: SkyPalette,
+        width: Float,
+        height: Float,
+        time: Float,
+        layers: Int
+    ) {
+        if (sunHalo == null || sunKeyBiome != biome || sunKeyHeight != height) {
+            sunHalo = RadialGradient(
+                0f, 0f, height * 0.30f,
+                intArrayOf(
+                    withAlpha(palette.sun, 0x4A),
+                    withAlpha(palette.sun, 0x24),
+                    withAlpha(palette.sun, 0x0C),
+                    withAlpha(palette.sun, 0x00)
+                ),
+                floatArrayOf(0f, 0.36f, 0.66f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            sunMid = RadialGradient(
+                0f, 0f, height * 0.12f,
+                intArrayOf(
+                    withAlpha(palette.sun, 0xA8),
+                    withAlpha(palette.sun, 0x3A),
+                    withAlpha(palette.sun, 0x00)
+                ),
+                floatArrayOf(0f, 0.45f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            sunKeyBiome = biome
+            sunKeyHeight = height
+        }
+
+        val sx = Atmosphere.sunX(biome, width, time)
+        val sy = Atmosphere.sunY(biome, height, time)
+
+        canvas.save()
+        canvas.translate(sx, sy)
+
+        fill.shader = sunHalo
+        canvas.drawCircle(0f, 0f, height * 0.30f, fill)
+        fill.shader = sunMid
+        canvas.drawCircle(0f, 0f, height * 0.12f, fill)
+        fill.shader = null
+
+        // Rotating god rays; the slow drift is deliberately almost imperceptible.
+        if (layers >= 4) {
+            val rays = if (layers >= 5) 16 else 10
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeWidth = height * 0.012f
+            stroke.strokeCap = Paint.Cap.ROUND
+            for (i in 0 until rays) {
+                val a = i * (2.0 * PI / rays).toFloat() + time * 0.025f
+                val alpha = (10 + (i % 3) * 5 + (0.5f + 0.5f * sin(time * 0.7f + i)) * 12f).toInt()
+                stroke.color = withAlpha(palette.sun, alpha)
+                val inner = height * 0.085f
+                val outer = height * (0.19f + (i % 4) * 0.018f)
+                canvas.drawLine(
+                    cos(a) * inner, sin(a) * inner,
+                    cos(a) * outer, sin(a) * outer,
+                    stroke
+                )
+            }
+        }
+
+        // Core + hot spot.  A tiny off-centre highlight makes it read as a sphere.
+        fill.shader = null
+        fill.color = withAlpha(palette.sun, 0xE8)
+        canvas.drawCircle(0f, 0f, height * 0.055f, fill)
+        fill.color = Color.WHITE
+        canvas.drawCircle(-height * 0.010f, -height * 0.012f, height * 0.020f, fill)
+        canvas.restore()
+
+        // Subtle lens ghosts along the sun-to-centre line.
+        if (layers >= 5) {
+            val dx = width * 0.5f - sx
+            val dy = height * 0.55f - sy
+            for (i in 1..3) {
+                val t = i * 0.23f
+                val gx = sx + dx * t
+                val gy = sy + dy * t
+                val r = height * (0.010f + i * 0.006f)
+                fill.color = withAlpha(palette.sun, 0x12 + i * 4)
+                canvas.drawCircle(gx, gy, r, fill)
+                stroke.strokeWidth = height * 0.0016f
+                stroke.color = withAlpha(palette.sun, 0x30)
+                canvas.drawCircle(gx, gy, r, stroke)
+            }
+        }
+    }
+
+    private fun drawCloudDeck(
+        canvas: Canvas,
+        palette: SkyPalette,
+        width: Float,
+        height: Float,
+        time: Float,
+        cameraX: Float,
+        layers: Int,
+        detail: Float
+    ) {
+        val count = (layers + 1).coerceAtMost(7)
+        for (i in 0 until count) {
+            val band = i % 3
+            val speed = 0.0024f + band * 0.0011f + i * 0.00013f
+            var x = ((time * speed - cameraX * (0.004f + band * 0.003f) + i * 0.173f) % 1.35f + 1.35f) % 1.35f
+            x = x * width - width * 0.18f
+            val y = height * (0.10f + band * 0.062f + (i % 2) * 0.014f)
+            val scale = height * (0.020f + (i % 3) * 0.007f) * (0.8f + detail * 0.22f)
+            drawCloud(canvas, x, y, scale, palette, 0x9E - band * 0x18, detail)
+        }
+    }
+
+    private fun drawCloud(
+        canvas: Canvas,
+        x: Float,
+        y: Float,
+        radius: Float,
+        palette: SkyPalette,
+        alpha: Int,
+        detail: Float
+    ) {
+        // Shade first, then the lit crown; this gives the puffs a readable volume.
+        fill.shader = null
+        fill.color = withAlpha(palette.cloudShade, (alpha * 0.55f).toInt())
+        rect.set(x - radius * 1.65f, y + radius * 0.30f, x + radius * 2.05f, y + radius * 0.95f)
+        canvas.drawRoundRect(rect, radius * 0.45f, radius * 0.45f, fill)
+        canvas.drawCircle(x - radius * 0.95f, y + radius * 0.32f, radius * 0.58f, fill)
+        canvas.drawCircle(x + radius * 1.18f, y + radius * 0.28f, radius * 0.66f, fill)
+
+        fill.color = withAlpha(palette.cloudLight, alpha)
+        canvas.drawCircle(x, y, radius, fill)
+        canvas.drawCircle(x + radius * 1.10f, y + radius * 0.16f, radius * 0.76f, fill)
+        canvas.drawCircle(x - radius * 1.08f, y + radius * 0.20f, radius * 0.64f, fill)
+        canvas.drawCircle(x - radius * 0.40f, y - radius * 0.38f, radius * 0.58f, fill)
+        canvas.drawCircle(x + radius * 0.48f, y - radius * 0.32f, radius * 0.50f, fill)
+        if (detail > 1.05f) {
+            fill.color = withAlpha(0xFFFFFFFF.toInt(), (alpha * 0.72f).toInt())
+            canvas.drawCircle(x + radius * 0.10f, y - radius * 0.36f, radius * 0.42f, fill)
+        }
+    }
+
+    private fun drawBirds(
+        canvas: Canvas,
+        biome: Biome,
+        width: Float,
+        height: Float,
+        time: Float,
+        detail: Float
+    ) {
+        if (biome != Biome.MEADOW || detail < 0.7f) return
+        val groups = 2
+        for (g in 0 until groups) {
+            val baseX = ((time * (0.010f + g * 0.003f) + g * 0.47f) % 1.2f) * width - width * 0.10f
+            val baseY = height * (0.13f + g * 0.045f) + sin(time * 0.4f + g) * height * 0.010f
+            for (i in 0 until 3) {
+                val offset = i - 1
+                val x = baseX + offset * height * 0.055f
+                val y = baseY + abs(offset) * height * 0.018f
+                drawBird(canvas, x, y, height * (0.009f - abs(offset) * 0.0012f), time + i * 0.7f)
+            }
+        }
+    }
+
+    private fun drawBird(canvas: Canvas, x: Float, y: Float, size: Float, phase: Float) {
+        stroke.color = 0x77121C26
+        stroke.strokeWidth = size * 0.20f
+        stroke.style = Paint.Style.STROKE
+        val flap = sin(phase * 5.2f) * size * 0.42f
+        path.reset()
+        path.moveTo(x - size, y)
+        path.quadTo(x - size * 0.42f, y - size * 0.72f - flap, x, y)
+        path.quadTo(x + size * 0.42f, y - size * 0.72f - flap, x + size, y)
+        canvas.drawPath(path, stroke)
+    }
+
+    private fun drawRidges(
+        canvas: Canvas,
+        biome: Biome,
+        palette: SkyPalette,
+        width: Float,
+        height: Float,
+        cameraX: Float,
+        layers: Int,
+        detail: Float
+    ) {
+        val horizon = height * Atmosphere.horizonFraction(biome)
+        val step = (width / (34f + layers * 7f)).coerceIn(8f, 26f)
+        for (layer in 0 until layers) {
+            val depth = layer.toFloat() / (layers - 1).coerceAtLeast(1).toFloat()
+            val parallax = cameraX * (0.007f + depth * 0.024f)
+            val baseY = horizon - height * (0.145f - depth * 0.150f)
+            val amplitude = height * (0.155f - depth * 0.055f)
+            val frequency = 0.72f + depth * 1.05f
+            val phase = biome.seedOffset * 0.13f + layer * 2.37f
+            val color = Atmosphere.ridgeColor(palette, layer, layers)
+
+            ridgePath.reset()
+            ridgeTopPath.reset()
+            ridgePath.moveTo(-20f, height)
+            var px = -20f
+            var first = true
+            while (px <= width + 40f) {
+                val wx = px / width * 6.2f + parallax + phase
+                // Rounded foothills + a sharp peak term; far bands stay smoother.
+                val rolling = 0.46f +
+                    0.33f * sin(wx * frequency) +
+                    0.18f * sin(wx * frequency * 2.17f + 1.4f) +
+                    0.09f * sin(wx * frequency * 4.61f + 3.1f)
+                val peak = if (layer >= 1) {
+                    val p = abs(sin(wx * frequency * 0.53f + 0.8f))
+                    (1f - p) * (1f - p) * 0.38f * detail.coerceIn(0.7f, 1.2f)
+                } else {
+                    0f
+                }
+                val y = baseY - (rolling + peak) * amplitude
+                if (first) {
+                    ridgePath.moveTo(px, y)
+                    ridgeTopPath.moveTo(px, y)
+                    first = false
+                } else {
+                    ridgePath.lineTo(px, y)
+                    ridgeTopPath.lineTo(px, y)
+                }
+                px += step
+            }
+            ridgePath.lineTo(width + 40f, height)
+            ridgePath.lineTo(-20f, height)
+            ridgePath.close()
+
+            fill.shader = null
+            fill.color = color
+            canvas.drawPath(ridgePath, fill)
+
+            // A thin lit edge separates each band from the one behind it.
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeWidth = (height * (0.0022f + depth * 0.0018f)).coerceAtLeast(1.2f)
+            stroke.color = withAlpha(Atmosphere.ridgeRim(palette, layer, layers), (26 + depth * 52).toInt())
+            canvas.drawPath(ridgeTopPath, stroke)
+
+            // Snow line on the high peaks of the snow course.
+            if (biome == Biome.SNOW && layer >= layers - 2) {
+                stroke.strokeWidth = height * (0.007f + depth * 0.005f)
+                stroke.color = withAlpha(0xFFFFFFFF.toInt(), (70 + depth * 90).toInt())
+                canvas.drawPath(ridgeTopPath, stroke)
+            }
+        }
+    }
+
+    private fun drawHorizonHaze(
+        canvas: Canvas,
+        biome: Biome,
+        palette: SkyPalette,
+        width: Float,
+        height: Float,
+        time: Float
+    ) {
+        if (groundFog == null || fogKeyBiome != biome || fogKeyHeight != height) {
+            groundFog = LinearGradient(
+                0f, height * 0.36f, 0f, height * 0.70f,
+                intArrayOf(
+                    withAlpha(palette.haze, 0x00),
+                    withAlpha(palette.haze, Color.alpha(palette.haze)),
+                    withAlpha(palette.haze, 0x00)
+                ),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            fogKeyBiome = biome
+            fogKeyHeight = height
+        }
+        fill.shader = groundFog
+        canvas.drawRect(0f, height * 0.36f, width, height * 0.70f, fill)
+        fill.shader = null
+
+        // A slow horizontal mist drift at the base of the ridges.
+        val drift = sin(time * 0.09f) * width * 0.04f
+        fill.color = withAlpha(palette.cloudLight, 0x1E)
+        rect.set(-width * 0.2f + drift, height * 0.53f, width * 0.9f + drift, height * 0.60f)
+        canvas.drawRoundRect(rect, height * 0.035f, height * 0.035f, fill)
+    }
+
+    /**
+     * Screen-space grade.  A warm top and cool bottom tie every object to the sky
+     * palette without washing out the HUD (which is drawn afterwards).
+     */
+    fun drawColorGrade(
+        canvas: Canvas,
+        biome: Biome,
+        width: Float,
+        height: Float,
+        strength: Float = 1f
+    ) {
+        if (gradeShader == null || gradeKeyBiome != biome || gradeKeyHeight != height) {
+            val palette = Atmosphere.palette(biome)
+            gradeShader = LinearGradient(
+                0f, 0f, 0f, height,
+                intArrayOf(palette.gradeTop, 0x00000000, palette.gradeBottom),
+                floatArrayOf(0f, 0.48f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            gradeKeyBiome = biome
+            gradeKeyHeight = height
+        }
+        fill.shader = gradeShader
+        fill.alpha = (255 * strength.coerceIn(0f, 1f)).toInt()
+        canvas.drawRect(0f, 0f, width, height, fill)
+        fill.alpha = 255
+        fill.shader = null
+    }
+
+    // --------------------------------------------------------------- weather
+
+    /** Animated screen-space weather particles. [density] follows the graphics preset. */
+    fun drawWeather(
+        canvas: Canvas,
+        biome: Biome,
+        width: Float,
+        height: Float,
+        time: Float,
+        density: Float = 1f
+    ) {
+        val d = density.coerceIn(0.2f, 1.6f)
+        when (biome.weather) {
+            Weather.POLLEN -> drawPollen(canvas, width, height, time, d)
+            Weather.DUST -> drawDust(canvas, width, height, time, d)
+            Weather.SNOW -> drawSnow(canvas, width, height, time, d)
+        }
+    }
+
+    private fun drawPollen(canvas: Canvas, width: Float, height: Float, time: Float, d: Float) {
+        fill.style = Paint.Style.FILL
+        val count = (34 * d).toInt().coerceAtLeast(10)
+        for (layer in 0 until 3) {
+            val layerScale = 0.55f + layer * 0.35f
+            for (i in 0 until count / 3 + 1) {
+                val seed = hash01(i * 3.17f + layer * 9.1f + 1.3f)
+                val seed2 = hash01(i * 7.31f + layer * 4.7f + 4.7f)
+                val speed = (4f + (i % 4) * 3f) * layerScale
+                var x = (seed * width + time * speed) % width
+                if (x < 0f) x += width
+                var y = (seed2 * height - time * (5f + (i % 3) * 2f)) % height
+                if (y < 0f) y += height
+                y += sin(time * 0.7f + i + layer) * height * 0.014f
+                val pulse = 0.5f + 0.5f * sin(time * 1.4f + i * 1.3f)
+                val radius = height * (0.0016f + layer * 0.0012f) + (i % 3) * 0.6f
+                fill.color = Color.argb((14 + pulse * 20).toInt(), 255, 246, 200)
+                canvas.drawCircle(x, y, radius * 3.2f, fill)
+                fill.color = Color.argb((90 + pulse * 90).toInt(), 255, 250, 214)
+                canvas.drawCircle(x, y, radius, fill)
+            }
+        }
+    }
+
+    private fun drawDust(canvas: Canvas, width: Float, height: Float, time: Float, d: Float) {
+        // Long translucent sheets first, then fine streaks: cheap, convincing heat haze.
+        fill.style = Paint.Style.FILL
+        val sheets = (5 * d).toInt().coerceIn(3, 8)
+        for (i in 0 until sheets) {
+            val seed = hash01(i * 5.7f + 3.2f)
+            val speed = 18f + i * 7f
+            var x = (seed * (width + 300f) + time * speed) % (width + 300f) - 150f
+            val y = height * (0.46f + seed * 0.40f)
+            val w = width * (0.16f + seed * 0.18f)
+            rect.set(x, y, x + w, y + height * (0.006f + seed * 0.006f))
+            fill.color = Color.argb((7 + i % 3 * 4), 238, 205, 146)
+            canvas.drawRoundRect(rect, height * 0.006f, height * 0.006f, fill)
+        }
+
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeCap = Paint.Cap.ROUND
+        val count = (22 * d).toInt().coerceAtLeast(7)
+        for (i in 0 until count) {
+            val seed = hash01(i * 5.13f + 8.1f)
+            val seed2 = hash01(i * 2.71f + 1.9f)
+            val speed = 26f + (i % 5) * 12f
+            var x = (seed * (width + 120f) + time * speed) % (width + 120f)
+            x -= 60f
+            val y = height * (0.40f + seed2 * 0.54f) + sin(time * 0.8f + i) * height * 0.012f
+            stroke.color = Color.argb((14f + (i % 4) * 7f).toInt(), 236, 206, 146)
+            stroke.strokeWidth = height * 0.0018f + (i % 3) * 0.7f
+            canvas.drawLine(x, y, x + height * (0.05f + (i % 3) * 0.02f), y, stroke)
+        }
+    }
+
+    private fun drawSnow(canvas: Canvas, width: Float, height: Float, time: Float, d: Float) {
+        fill.style = Paint.Style.FILL
+        val count = (58 * d).toInt().coerceAtLeast(14)
+        for (layer in 0 until 3) {
+            val layerScale = 0.55f + layer * 0.55f
+            val layerCount = count / 3 + 1
+            for (i in 0 until layerCount) {
+                val seed = hash01(i * 4.73f + layer * 6.2f + 2.2f)
+                val seed2 = hash01(i * 9.41f + layer * 3.3f + 6.3f)
+                val speed = (10f + (i % 5) * 7f) * layerScale
+                val sway = sin(time * 0.5f + i * 0.7f + layer) * width * (0.006f + layer * 0.004f)
+                var x = (seed * width + sway) % width
+                if (x < 0f) x += width
+                var y = (seed2 * height + time * speed) % height
+                if (y < 0f) y += height
+                val radius = height * (0.0014f + layer * 0.0014f) + (i % 4) * 0.35f
+                fill.color = Color.argb(70 + layer * 40, 255, 255, 255)
+                canvas.drawCircle(x, y, radius * 2.2f, fill)
+                fill.color = Color.argb(190 + (i % 3) * 20, 255, 255, 255)
+                canvas.drawCircle(x, y, radius, fill)
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- helpers
+
+    private fun withAlpha(color: Int, alpha: Int): Int =
+        Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
+
+    private fun hash01(value: Float): Float {
+        val h = sin(value * 12.9898f) * 43758.5453f
+        return (h - floor(h))
+    }
+}
