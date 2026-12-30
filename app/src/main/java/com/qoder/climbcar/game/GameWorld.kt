@@ -79,7 +79,10 @@ class GameWorld(
         const val TWO_PI = 6.2831855f
     }
 
-    var car = Car(terrain, START_X, profile.engineScale, profile.gripScale)
+    var car = Car(terrain, START_X, profile.engineScale, profile.gripScale, profile)
+        private set
+    @Volatile
+    var cratesBroken = 0
         private set
     @Volatile
     var state = GameState.READY
@@ -159,6 +162,7 @@ class GameWorld(
     val coins: List<Coin> = terrain.coinSpots.mapIndexed { index, spot ->
         Coin(spot.x, spot.y, (index * 0.618f) % 1f)
     }
+    val crates: List<Terrain.Destructible> get() = terrain.destructibles
 
     val particles = ArrayList<Particle>()
     val popups = ArrayList<Popup>()
@@ -188,6 +192,8 @@ class GameWorld(
     fun startRun() {
         car.reset(START_X)
         for (coin in coins) coin.collected = false
+        for (crate in terrain.destructibles) crate.alive = true
+        cratesBroken = 0
         distance = 0f
         runCoins = 0
         pickupCoins = 0
@@ -311,6 +317,7 @@ class GameWorld(
         if (state != GameState.RUNNING) return
 
         collectCoins()
+        collectCrates()
 
         topSpeedKmh = max(topSpeedKmh, car.speedKmh)
         if (car.isAirborne) {
@@ -320,6 +327,42 @@ class GameWorld(
         }
         if (wasAirborne && !car.isAirborne && !car.crashed) {
             handleLanding()
+        }
+    }
+
+    /** Roadside crates shatter on contact and pay a single coin each per run. */
+    private fun collectCrates() {
+        val crates = terrain.destructibles
+        for (i in crates.indices) {
+            val crate = crates[i]
+            if (!crate.alive) continue
+            val dx = car.x - crate.x
+            if (dx > 1.2f) continue
+            if (dx < -1.2f) break
+            val dy = car.y - crate.y
+            if (dx * dx + dy * dy < 1.1f * 1.1f) {
+                crate.alive = false
+                cratesBroken += 1
+                spawnDustBurst(Vec2(crate.x, crate.y), 8)
+                for (k in 0 until 4) {
+                    addParticle(
+                        crate.x + (random.nextFloat() - 0.5f) * 0.4f,
+                        crate.y + (random.nextFloat() - 0.5f) * 0.3f,
+                        (random.nextFloat() - 0.3f) * 4f,
+                        -1.2f - random.nextFloat() * 2f,
+                        0.45f + random.nextFloat() * 0.3f,
+                        0.05f + random.nextFloat() * 0.05f,
+                        KIND_SPARK
+                    )
+                }
+                awardCoins(
+                    1,
+                    crate.x,
+                    crate.y - 0.9f,
+                    Loc.pick("جعبه +۱", "Crate +1"),
+                    0xFFFFD180.toInt()
+                )
+            }
         }
     }
 

@@ -16,6 +16,7 @@ import com.qoder.climbcar.game.Decoration
 import com.qoder.climbcar.game.DriveMath
 import com.qoder.climbcar.game.GameState
 import com.qoder.climbcar.game.GameWorld
+import com.qoder.climbcar.game.SurfaceKind
 import com.qoder.climbcar.game.Terrain
 import com.qoder.climbcar.game.TrackMark
 import java.util.Locale
@@ -145,11 +146,13 @@ class GameRenderer {
         val left = world.cameraX - 2f
         val right = world.cameraX + viewWidth + 2f
         drawTerrain(canvas, world.terrain, world.cameraY, height / ppm, left, right)
+        drawDigitizedSurfaces(canvas, world.terrain, left, right, time)
         drawDecorations(canvas, world.terrain, left, right)
         drawTrackMarks(canvas, world.trackMarks, left, right)
         drawGoalFlag(canvas, world, left, right)
         drawDistanceSigns(canvas, world, left, right)
         drawCoins(canvas, world, left, right)
+        drawCrates(canvas, world)
         drawParticles(canvas, world)
         carArtist.draw(
             canvas,
@@ -648,6 +651,98 @@ class GameRenderer {
                 }
                 scrubX += 7.4f
             }
+        }
+    }
+
+    /** Bridge planks, shallow water, ice sheets and mud are drawn as surface strips. */
+    private fun drawDigitizedSurfaces(
+        canvas: Canvas,
+        terrain: Terrain,
+        left: Float,
+        right: Float,
+        time: Float
+    ) {
+        fill.shader = null
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeCap = Paint.Cap.ROUND
+        val step = 0.55f
+        var x = floor(left / step) * step
+        while (x < right) {
+            val kind = terrain.surfaceKindAt(x)
+            if (kind != SurfaceKind.GROUND) {
+                val y = terrain.surfaceY(x)
+                val y2 = terrain.surfaceY(x + step)
+                when (kind) {
+                    SurfaceKind.BRIDGE -> {
+                        stroke.color = 0xCC5A3D25.toInt()
+                        stroke.strokeWidth = 0.34f
+                        canvas.drawLine(x, y + 0.04f, x + step, y2 + 0.04f, stroke)
+                        stroke.color = 0xFFB98855.toInt()
+                        stroke.strokeWidth = 0.20f
+                        canvas.drawLine(x, y - 0.02f, x + step, y2 - 0.02f, stroke)
+                        stroke.color = 0x66FFF0D0.toInt()
+                        stroke.strokeWidth = 0.035f
+                        canvas.drawLine(x + 0.12f, y - 0.13f, x + 0.12f, y + 0.10f, stroke)
+                    }
+
+                    SurfaceKind.WATER -> {
+                        stroke.color = 0xAA2D7FB8.toInt()
+                        stroke.strokeWidth = 0.38f
+                        canvas.drawLine(x, y + 0.10f, x + step, y2 + 0.10f, stroke)
+                        stroke.color = 0x88BFEAFF.toInt()
+                        stroke.strokeWidth = 0.055f
+                        val wave = sin(x * 1.8f + time * 2.4f) * 0.06f
+                        canvas.drawLine(x, y + 0.02f + wave, x + step * 0.6f, y2 + 0.02f + wave, stroke)
+                    }
+
+                    SurfaceKind.ICE -> {
+                        stroke.color = 0xCCBFE9FF.toInt()
+                        stroke.strokeWidth = 0.30f
+                        canvas.drawLine(x, y + 0.01f, x + step, y2 + 0.01f, stroke)
+                        stroke.color = 0xE6FFFFFF.toInt()
+                        stroke.strokeWidth = 0.06f
+                        canvas.drawLine(x, y - 0.08f, x + step * 0.55f, y2 - 0.08f, stroke)
+                    }
+
+                    SurfaceKind.MUD -> {
+                        stroke.color = 0xCC4E3421.toInt()
+                        stroke.strokeWidth = 0.42f
+                        canvas.drawLine(x, y + 0.12f, x + step, y2 + 0.12f, stroke)
+                        fill.color = 0x885C3D25.toInt()
+                        canvas.drawCircle(x + step * 0.5f, y + 0.12f, 0.055f, fill)
+                    }
+
+                    else -> Unit
+                }
+            }
+            x += step
+        }
+        stroke.strokeCap = Paint.Cap.ROUND
+    }
+
+    private fun drawCrates(canvas: Canvas, world: GameWorld) {
+        for (i in world.terrain.destructibles.indices) {
+            val crate = world.terrain.destructibles[i]
+            if (!crate.alive) continue
+            val cx = crate.x
+            val cy = crate.y
+            if (cx < world.cameraX - 3f || cx > world.cameraX + 40f) continue
+            val s = 0.38f
+            fill.shader = null
+            fill.color = 0x44000000
+            canvas.drawOval(cx - s * 1.1f, cy + s * 0.55f, cx + s * 1.1f, cy + s * 0.88f, fill)
+            fill.color = 0xFF9C6B3C.toInt()
+            canvas.drawRoundRect(cx - s, cy - s, cx + s, cy + s, 0.05f, 0.05f, fill)
+            fill.color = 0xFFC89355.toInt()
+            canvas.drawRoundRect(cx - s * 0.82f, cy - s * 0.82f, cx + s * 0.82f, cy + s * 0.82f, 0.04f, 0.04f, fill)
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeWidth = 0.055f
+            stroke.color = 0xFF6F4522.toInt()
+            canvas.drawLine(cx - s * 0.70f, cy - s * 0.70f, cx + s * 0.70f, cy + s * 0.70f, stroke)
+            canvas.drawLine(cx + s * 0.70f, cy - s * 0.70f, cx - s * 0.70f, cy + s * 0.70f, stroke)
+            stroke.color = 0x40FFFFFF.toInt()
+            stroke.strokeWidth = 0.03f
+            canvas.drawLine(cx - s * 0.75f, cy - s * 0.72f, cx + s * 0.75f, cy - s * 0.72f, stroke)
         }
     }
 

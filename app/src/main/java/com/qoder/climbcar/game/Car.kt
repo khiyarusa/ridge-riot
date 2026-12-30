@@ -30,7 +30,8 @@ class Car(
     val terrain: Terrain,
     startX: Float = 4f,
     val engineScale: Float = 1f,
-    val gripScale: Float = 1f
+    val gripScale: Float = 1f,
+    val profile: CarProfile = CarProfile.CORAL
 ) {
 
     companion object {
@@ -146,8 +147,8 @@ class Car(
     val isAirborne: Boolean get() = !rearGrounded && !frontGrounded
     val speed: Float get() = sqrt(vx * vx + vy * vy)
     val speedKmh: Float get() = speed * 3.6f
-    val rearWheel: Vec2 get() = position(REAR_X, WHEEL_Y)
-    val frontWheel: Vec2 get() = position(FRONT_X, WHEEL_Y)
+    val rearWheel: Vec2 get() = position(-profile.rearAxle, WHEEL_Y)
+    val frontWheel: Vec2 get() = position(profile.frontAxle, WHEEL_Y)
     val rearSlipping: Boolean get() = rearGrounded && rearSlipSpeed > 2.2f
     val throttlePercent: Int get() = (throttle * 100f).toInt()
     val brakePercent: Int get() = (brakeInput * 100f).toInt()
@@ -234,9 +235,11 @@ class Car(
 
         val cosA = cos(angle)
         val sinA = sin(angle)
+        val mass = profile.mass
+        val inertia = profile.inertia
 
         var forceX = 0f
-        var forceY = MASS * GRAVITY
+        var forceY = mass * GRAVITY
         var torque = 0f
         var airReaction = 0f
 
@@ -279,7 +282,7 @@ class Car(
         var index = 0
         while (index < 2) {
             val isRear = index == 0
-            val localX = if (isRear) REAR_X else FRONT_X
+            val localX = if (isRear) -profile.rearAxle else profile.frontAxle
             val offsetX = localX * cosA - WHEEL_Y * sinA
             val offsetY = localX * sinA + WHEEL_Y * cosA
             val wheelX = x + offsetX
@@ -290,8 +293,11 @@ class Car(
             var grounded = false
             var compression = 0f
             var slipSpeed = 0f
-            val share = if (isRear) REAR_DRIVE else FRONT_DRIVE
+            val share = if (isRear) profile.rearDriveShare else profile.frontDriveShare
             var omega = if (isRear) wheelOmegaRear else wheelOmegaFront
+            val surface = terrain.surfaceKindAt(wheelX)
+            val suspensionK = SUSPENSION_K * profile.suspensionScale
+            val suspensionC = SUSPENSION_C * profile.suspensionScale
 
             if (penetration > 0f) {
                 grounded = true
@@ -309,14 +315,14 @@ class Car(
                 val pointVy = vy + angularVelocity * offsetX
 
                 val normalVelocity = pointVx * nx + pointVy * ny
-                val spring = SUSPENSION_K * penetration +
+                val spring = suspensionK * penetration +
                     if (penetration > BUMP_STOP_TRAVEL) {
-                        BUMP_STOP_K * (penetration - BUMP_STOP_TRAVEL)
+                        BUMP_STOP_K * profile.suspensionScale * (penetration - BUMP_STOP_TRAVEL)
                     } else {
                         0f
                     }
                 // Suspension resists bump travel harder than rebound, as on a real damper.
-                val damper = SUSPENSION_C * if (normalVelocity < 0f) 1.3f else 0.85f
+                val damper = suspensionC * if (normalVelocity < 0f) 1.3f else 0.85f
                 val normalForce = (spring - damper * normalVelocity)
                     .coerceIn(0f, MAX_NORMAL_FORCE)
 
@@ -332,7 +338,12 @@ class Car(
                     wheelTorque -= brakeDirection * BRAKE_TORQUE * share * brake
                 }
                 if (throttle < 0.02f && brake < 0.02f && abs(omega) > 0.2f) {
-                    val surfaceRoll = 1.35f - terrain.biome.grip * 0.35f
+                    val surfaceRoll = when (surface) {
+                        SurfaceKind.MUD -> 2.5f
+                        SurfaceKind.WATER -> 2.2f
+                        SurfaceKind.ICE -> 0.45f
+                        else -> 1.35f - terrain.biome.grip * 0.35f
+                    }
                     wheelTorque -= sign(omega) * ROLLING_TORQUE * surfaceRoll
                 }
 
@@ -341,7 +352,8 @@ class Car(
 
                 // 2) tire force from the slip that remains.
                 val slip = tangentVelocity - newOmega * WHEEL_RADIUS
-                val grip = TRACTION * terrain.biome.grip * gripScale
+                val grip = TRACTION * terrain.biome.grip * gripScale *
+                    profile.tireType.gripFactor(surface) * surfaceGrip(surface)
                 val maxTire = grip * normalForce
                 val tireForce = (-slip * TIRE_STIFFNESS).coerceIn(-maxTire, maxTire)
                 newOmega += (-tireForce * WHEEL_RADIUS / WHEEL_INERTIA) * dt
@@ -356,6 +368,8 @@ class Car(
                 forceX += contactForceX
                 forceY += contactForceY
                 torque += offsetX * contactForceY - offsetY * contactForceX
+                if (surface == SurfaceKind.WATER) forceX -= vx * 0.45f
+                if (surface == SurfaceKind.MUD) forceX -= vx * 0.16f
 
                 val spinDelta = newOmega * dt
                 if (isRear) wheelSpinRear += spinDelta else wheelSpinFront += spinDelta
@@ -447,15 +461,15 @@ class Car(
         // ---- aerodynamic drag ---------------------------------------------
         val currentSpeed = speed
         if (currentSpeed > 0.05f) {
-            val dragForce = DRAG * currentSpeed * currentSpeed
+            val dragForce = DRAG * profile.dragScale * currentSpeed * currentSpeed
             forceX -= (vx / currentSpeed) * dragForce
             forceY -= (vy / currentSpeed) * dragForce
         }
 
         // ---- integrate -----------------------------------------------------
-        vx += (forceX / MASS) * dt
-        vy += (forceY / MASS) * dt
-        angularVelocity += (torque / INERTIA) * dt
+        vx += (forceX / mass) * dt
+        vy += (forceY / mass) * dt
+        angularVelocity += (torque / inertia) * dt
         angularVelocity = angularVelocity.coerceIn(-MAX_ANGULAR_VELOCITY, MAX_ANGULAR_VELOCITY)
 
         if (abs(vx) > MAX_SPEED) {
@@ -541,6 +555,13 @@ class Car(
 
     private fun slopeAt(x: Float): Float =
         (terrain.surfaceY(x + SLOPE_DELTA) - terrain.surfaceY(x - SLOPE_DELTA)) / (2f * SLOPE_DELTA)
+
+    private fun surfaceGrip(kind: SurfaceKind): Float = when (kind) {
+        SurfaceKind.GROUND, SurfaceKind.BRIDGE -> 1f
+        SurfaceKind.ICE -> 0.72f
+        SurfaceKind.WATER -> 0.88f
+        SurfaceKind.MUD -> 0.82f
+    }
 
     private fun isFinite(value: Float): Boolean = !value.isNaN() && !value.isInfinite()
 }

@@ -262,6 +262,7 @@ object Loc {
         "نکته: قبل از رمپ زاویه رو صاف کن؛ تو هوا فرمانی نداری، فقط چرخ آزاده." to
             "Tip: level out before the ramp; you have no steering in the air, just free wheels.",
         "RIDGE RIOT • نسخه ۱۲٫۰" to "RIDGE RIOT • v12.0",
+        "جعبه +۱" to "Crate +1",
 
         // Tips
         "تو هوا هیچ فرمانی نداری؛ فقط زاویه و سرعتت مهمه." to "No steering in the air; only angle and speed matter.",

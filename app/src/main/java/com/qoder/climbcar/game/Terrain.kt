@@ -21,8 +21,17 @@ class Terrain(val seed: Int = 2024, val biome: Biome = Biome.MEADOW) {
         const val KIND_HILL = 1
         const val KIND_WHOOPS = 2
         const val KIND_VALLEY = 3
+        const val KIND_BRIDGE = 4
+        const val KIND_ICE = 5
+        const val KIND_WATER = 6
+        const val KIND_MUD = 7
         const val TWO_PI = 6.2831855f
         const val ONE_PI = 3.1415927f
+    }
+
+    /** A breakable roadside crate; [GameWorld] knocks it over on contact. */
+    class Destructible(val x: Float, val y: Float) {
+        var alive = true
     }
 
     private class Feature(
@@ -35,10 +44,13 @@ class Terrain(val seed: Int = 2024, val biome: Biome = Biome.MEADOW) {
 
     private val features: List<Feature> = when (biome) {
         Biome.MEADOW -> listOf(
+            Feature(46f, 62f, 0.55f, KIND_BRIDGE),
             Feature(95f, 114f, 2.4f, KIND_RAMP),
             Feature(150f, 186f, 0.5f, KIND_WHOOPS, 9),
             Feature(230f, 268f, 7.0f, KIND_HILL),
+            Feature(276f, 300f, -0.35f, KIND_WATER),
             Feature(310f, 326f, 0.9f, KIND_WHOOPS, 5),
+            Feature(336f, 358f, -0.3f, KIND_MUD),
             Feature(370f, 396f, 3.6f, KIND_RAMP),
             Feature(410f, 438f, -4.2f, KIND_VALLEY),
             Feature(480f, 522f, 7.6f, KIND_HILL),
@@ -50,10 +62,13 @@ class Terrain(val seed: Int = 2024, val biome: Biome = Biome.MEADOW) {
         )
 
         Biome.DESERT -> listOf(
+            Feature(50f, 66f, 0.55f, KIND_BRIDGE),
             Feature(88f, 108f, 3.2f, KIND_RAMP),
             Feature(140f, 200f, 0.55f, KIND_WHOOPS, 8),
             Feature(235f, 300f, 6.4f, KIND_HILL),
+            Feature(306f, 332f, -0.35f, KIND_WATER),
             Feature(340f, 372f, 4.4f, KIND_RAMP),
+            Feature(378f, 396f, -0.3f, KIND_MUD),
             Feature(400f, 448f, -3.2f, KIND_VALLEY),
             Feature(490f, 545f, 8.2f, KIND_HILL),
             Feature(590f, 620f, 5.0f, KIND_RAMP),
@@ -65,14 +80,18 @@ class Terrain(val seed: Int = 2024, val biome: Biome = Biome.MEADOW) {
         )
 
         Biome.SNOW -> listOf(
+            Feature(48f, 64f, 0.55f, KIND_BRIDGE),
             Feature(90f, 118f, 2.0f, KIND_RAMP),
             Feature(135f, 175f, 0.6f, KIND_WHOOPS, 7),
+            Feature(182f, 206f, -0.12f, KIND_ICE),
             Feature(210f, 280f, 8.0f, KIND_HILL),
             Feature(300f, 330f, 0.75f, KIND_WHOOPS, 5),
+            Feature(334f, 354f, -0.35f, KIND_WATER),
             Feature(360f, 410f, -5.5f, KIND_VALLEY),
             Feature(440f, 530f, 9.0f, KIND_HILL),
             Feature(560f, 590f, 0.9f, KIND_WHOOPS, 4),
             Feature(620f, 660f, 4.2f, KIND_RAMP),
+            Feature(664f, 696f, -0.3f, KIND_MUD),
             Feature(700f, 760f, -4.8f, KIND_VALLEY),
             Feature(800f, 900f, 9.6f, KIND_HILL),
             Feature(950f, 975f, 0.9f, KIND_WHOOPS, 4),
@@ -98,8 +117,37 @@ class Terrain(val seed: Int = 2024, val biome: Biome = Biome.MEADOW) {
     /** Coins laid out along the course, including little arcs over every ramp. */
     val coinSpots: List<CoinSpot> = buildCoinSpots().sortedBy { it.x }
 
+    /** Breakable crates placed deterministically beside every course feature mix. */
+    val destructibles: List<Destructible> = buildDestructibles()
+
     /** Height of the ground in world units at [x]. Negative values are uphill. */
     fun surfaceY(x: Float): Float = -elevationAt(x)
+
+    /** Ground material at [x]; hot loop calls this per wheel and allocates nothing. */
+    fun surfaceKindAt(x: Float): SurfaceKind {
+        for (i in features.indices) {
+            val f = features[i]
+            if (x > f.start && x < f.end) {
+                return when (f.kind) {
+                    KIND_BRIDGE -> SurfaceKind.BRIDGE
+                    KIND_ICE -> SurfaceKind.ICE
+                    KIND_WATER -> SurfaceKind.WATER
+                    KIND_MUD -> SurfaceKind.MUD
+                    else -> SurfaceKind.GROUND
+                }
+            }
+        }
+        return SurfaceKind.GROUND
+    }
+
+    private fun buildDestructibles(): List<Destructible> {
+        val xs = when (biome) {
+            Biome.MEADOW -> floatArrayOf(76f, 128f, 214f, 292f, 348f, 404f, 574f)
+            Biome.DESERT -> floatArrayOf(74f, 126f, 222f, 322f, 388f, 566f, 636f)
+            Biome.SNOW -> floatArrayOf(72f, 124f, 198f, 292f, 348f, 602f, 684f)
+        }
+        return xs.map { x -> Destructible(x, surfaceY(x) - 0.42f) }
+    }
 
     /** Ground slope dy/dx at [x]. */
     fun slopeAt(x: Float): Float {
@@ -184,6 +232,11 @@ class Terrain(val seed: Int = 2024, val biome: Biome = Biome.MEADOW) {
             }
 
             KIND_VALLEY -> feature.height * sin(ONE_PI * t) * sin(ONE_PI * t)
+
+            KIND_BRIDGE -> feature.height * sin(ONE_PI * t)
+            KIND_ICE -> feature.height * sin(ONE_PI * t)
+            KIND_WATER -> feature.height * sin(ONE_PI * t) * sin(ONE_PI * t)
+            KIND_MUD -> feature.height * sin(ONE_PI * t) * sin(ONE_PI * t)
 
             else -> 0f
         }
