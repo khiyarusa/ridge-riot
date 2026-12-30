@@ -11,6 +11,7 @@ import android.graphics.RectF
 import android.graphics.Shader
 import com.qoder.climbcar.game.Biome
 import com.qoder.climbcar.game.CrashCause
+import com.qoder.climbcar.i18n.Loc
 import com.qoder.climbcar.game.Decoration
 import com.qoder.climbcar.game.DriveMath
 import com.qoder.climbcar.game.GameState
@@ -994,7 +995,12 @@ class GameRenderer {
         textBold.color = if (reached) 0xFF127A4C.toInt() else 0xFF4A3524.toInt()
         textBold.textAlign = Paint.Align.CENTER
         textBold.textSize = 0.21f
-        canvas.drawText(Fa.text(if (reached) "زدیش!" else "هدف"), x, top - 0.20f, textBold)
+        canvas.drawText(
+            Fa.text(Loc.pick(if (reached) "زدیش!" else "هدف", if (reached) "CLEARED!" else "GOAL")),
+            x,
+            top - 0.20f,
+            textBold
+        )
     }
 
     private fun drawDistanceSigns(canvas: Canvas, world: GameWorld, left: Float, right: Float) {
@@ -1039,7 +1045,12 @@ class GameRenderer {
         textBold.color = 0xFF4A3524.toInt()
         textBold.textAlign = Paint.Align.CENTER
         textBold.textSize = 0.28f
-        canvas.drawText(Fa.text("${meters.toInt()} متر"), meters, ground - 1.65f + sway, textBold)
+        canvas.drawText(
+            Fa.text(Loc.pick("${meters.toInt()} متر", "${meters.toInt()} m")),
+            meters,
+            ground - 1.65f + sway,
+            textBold
+        )
 
         fill.color = 0xFFFF7043.toInt()
         tempPath.reset()
@@ -1217,8 +1228,8 @@ class GameRenderer {
         }
     }
 
-    // ----------------------------------------------------------------- hud
-
+    // HUD and pedal layer live in HudRenderer.kt to keep this scene file smaller.
+    private val hud = HudRenderer()
     private fun drawHud(
         canvas: Canvas,
         world: GameWorld,
@@ -1226,509 +1237,7 @@ class GameRenderer {
         height: Float,
         gas: Float,
         brake: Float
-    ) {
-        val layout = gameLayout(width, height)
-        val pad = height * 0.030f
-
-        drawPauseButton(canvas, layout.pause, height)
-        drawCoinPill(canvas, world, layout, height, pad)
-        drawSpeedChip(canvas, world, height, pad)
-        drawDistancePanel(canvas, world, width, height, pad)
-
-        if (world.state == GameState.RUNNING && world.car.isAirborne) {
-            drawAirPanel(canvas, world, width, height)
-        }
-
-        drawPedalSliders(canvas, layout, gas, brake, height, world.state == GameState.RUNNING)
-    }
-
-    private fun drawDistancePanel(
-        canvas: Canvas,
-        world: GameWorld,
-        width: Float,
-        height: Float,
-        pad: Float
-    ) {
-        val panelW = min(height * 0.52f, width * 0.30f)
-        val panelH = height * 0.205f
-        val right = width - pad
-        val left = right - panelW
-        val top = pad
-        val radius = panelH * 0.16f
-
-        fill.shader = null
-        fill.color = 0x40000000
-        rect.set(left + panelH * 0.03f, top + panelH * 0.06f, right + panelH * 0.03f, top + panelH + panelH * 0.06f)
-        canvas.drawRoundRect(rect, radius, radius, fill)
-
-        rect.set(left, top, right, top + panelH)
-        fill.color = PANEL
-        canvas.drawRoundRect(rect, radius, radius, fill)
-        fill.color = 0x14FFFFFF
-        rect.set(left + radius * 0.4f, top + radius * 0.25f, right - radius * 0.4f, top + panelH * 0.45f)
-        canvas.drawRoundRect(rect, radius * 0.6f, radius * 0.6f, fill)
-        rect.set(left, top, right, top + panelH)
-        stroke.style = Paint.Style.STROKE
-        stroke.strokeWidth = max(2f, height * 0.0022f)
-        stroke.color = 0x33FFFFFF
-        canvas.drawRoundRect(rect, radius, radius, stroke)
-
-        // Right-edge accent: the eye starts here in RTL.
-        fill.color = GOLD
-        rect.set(right - height * 0.006f, top + radius, right, top + panelH - radius)
-        canvas.drawRoundRect(rect, height * 0.003f, height * 0.003f, fill)
-
-        val innerLeft = left + panelH * 0.14f
-        val innerRight = right - panelH * 0.16f
-
-        text.color = ICE
-        text.textAlign = Paint.Align.RIGHT
-        text.textSize = panelH * 0.145f
-        canvas.drawText(Fa.text("مسافت"), innerRight, top + panelH * 0.205f, text)
-
-        textMedium.color = GOLD
-        textMedium.textAlign = Paint.Align.LEFT
-        textMedium.textSize = panelH * 0.145f
-        canvas.drawText("★", innerLeft, top + panelH * 0.205f, textMedium)
-        text.color = 0xFFE8F2F8.toInt()
-        text.textAlign = Paint.Align.LEFT
-        text.textSize = panelH * 0.135f
-        val bestText = Fa.text("رکورد ${Fa.number(world.bestDistance.toInt())}")
-        canvas.drawText(bestText, innerLeft + panelH * 0.16f, top + panelH * 0.205f, text)
-
-        val distanceText = Fa.number(world.distance.toInt())
-        textBlack.color = Color.WHITE
-        textBlack.textAlign = Paint.Align.RIGHT
-        textBlack.textSize = panelH * 0.37f
-        fitText(textBlack, distanceText, panelW * 0.68f, panelH * 0.37f, panelH * 0.24f)
-        canvas.drawText(distanceText, innerRight, top + panelH * 0.545f, textBlack)
-        val distanceWidth = textBlack.measureText(distanceText)
-        textMedium.color = 0xFFCFE4F1.toInt()
-        textMedium.textAlign = Paint.Align.RIGHT
-        textMedium.textSize = panelH * 0.155f
-        canvas.drawText("متر", innerRight - distanceWidth - panelH * 0.06f, top + panelH * 0.535f, textMedium)
-
-        val goalReached = world.goalReached
-        val barTop = top + panelH * 0.795f
-        val barHeight = panelH * 0.060f
-        text.color = if (goalReached) MINT else ICE
-        text.textAlign = Paint.Align.RIGHT
-        text.textSize = panelH * 0.125f
-        val goalLabel = if (goalReached) "هدف زده شد" else "تا هدف ${Fa.number(world.goalDistance.toInt())}"
-        canvas.drawText(Fa.text(goalLabel), innerRight, barTop - panelH * 0.065f, text)
-        text.textAlign = Paint.Align.LEFT
-        text.color = if (goalReached) MINT else 0xFFFFD180.toInt()
-        val percentText = Fa.text("${Fa.number((world.goalProgress * 100f).toInt())}٪")
-        canvas.drawText(percentText, innerLeft, barTop - panelH * 0.065f, text)
-
-        rect.set(innerLeft, barTop, innerRight, barTop + barHeight)
-        fill.color = 0x553A4B5A
-        canvas.drawRoundRect(rect, barHeight * 0.5f, barHeight * 0.5f, fill)
-
-        val fillWidth = (innerRight - innerLeft) * world.goalProgress.coerceIn(0f, 1f)
-        if (fillWidth > barHeight) {
-            rect.set(innerLeft, barTop, innerLeft + fillWidth, barTop + barHeight)
-            fill.color = if (goalReached) MINT else GOLD
-            canvas.drawRoundRect(rect, barHeight * 0.5f, barHeight * 0.5f, fill)
-        }
-
-        // 100 m ticks; collected milestones read as brighter notches.
-        stroke.style = Paint.Style.STROKE
-        stroke.strokeWidth = max(1.5f, panelH * 0.012f)
-        var milestone = 100
-        while (milestone < world.goalDistance) {
-            val t = milestone / world.goalDistance
-            val tickX = innerLeft + (innerRight - innerLeft) * t
-            val passed = world.distance >= milestone
-            stroke.color = if (passed) 0xCC0B141C.toInt() else 0x66FFFFFF
-            canvas.drawLine(tickX, barTop, tickX, barTop + barHeight, stroke)
-            milestone += 100
-        }
-
-        if (!goalReached && fillWidth > barHeight) {
-            fill.color = 0xFFFFFFFF.toInt()
-            canvas.drawCircle(innerLeft + fillWidth - barHeight * 0.5f, barTop + barHeight * 0.5f, barHeight * 0.34f, fill)
-        }
-    }
-
-    private fun drawCoinPill(
-        canvas: Canvas,
-        world: GameWorld,
-        layout: GameLayout,
-        height: Float,
-        pad: Float
-    ) {
-        val pillHeight = height * 0.072f
-        val pillWidth = height * 0.175f
-        val left = layout.pause.right + height * 0.014f
-        val right = left + pillWidth
-        rect.set(left, pad + (layout.pause.height() - pillHeight) * 0.5f, right, pad + (layout.pause.height() + pillHeight) * 0.5f)
-        fill.shader = null
-        fill.color = PANEL
-        canvas.drawRoundRect(rect, pillHeight * 0.5f, pillHeight * 0.5f, fill)
-        stroke.strokeWidth = max(2f, height * 0.0022f)
-        stroke.color = 0x2EFFFFFF
-        canvas.drawRoundRect(rect, pillHeight * 0.5f, pillHeight * 0.5f, stroke)
-
-        val coinX = left + pillHeight * 0.45f
-        val coinY = rect.centerY()
-        fill.color = GOLD
-        canvas.drawCircle(coinX, coinY, pillHeight * 0.27f, fill)
-        fill.color = 0xFFFFE29A.toInt()
-        canvas.drawCircle(coinX, coinY, pillHeight * 0.16f, fill)
-
-        val coinText = Fa.number(world.runCoins)
-        textBold.color = Color.WHITE
-        textBold.textAlign = Paint.Align.RIGHT
-        textBold.textSize = pillHeight * 0.46f
-        fitText(textBold, coinText, pillWidth - pillHeight * 0.78f, pillHeight * 0.46f, pillHeight * 0.30f)
-        canvas.drawText(coinText, right - pillHeight * 0.24f, coinY + pillHeight * 0.16f, textBold)
-    }
-
-    private fun drawSpeedChip(canvas: Canvas, world: GameWorld, height: Float, pad: Float) {
-        val chipHeight = height * 0.086f
-        val chipWidth = height * 0.238f
-        val left = pad
-        val top = pad + height * 0.100f
-
-        rect.set(left + chipHeight * 0.05f, top + chipHeight * 0.08f, left + chipWidth + chipHeight * 0.05f, top + chipHeight * 1.08f)
-        fill.shader = null
-        fill.color = 0x33000000
-        canvas.drawRoundRect(rect, chipHeight * 0.30f, chipHeight * 0.30f, fill)
-
-        rect.set(left, top, left + chipWidth, top + chipHeight)
-        fill.color = PANEL
-        canvas.drawRoundRect(rect, chipHeight * 0.30f, chipHeight * 0.30f, fill)
-        fill.color = 0x12FFFFFF
-        rect.set(left + chipHeight * 0.06f, top + chipHeight * 0.05f, left + chipWidth - chipHeight * 0.06f, top + chipHeight * 0.40f)
-        canvas.drawRoundRect(rect, chipHeight * 0.16f, chipHeight * 0.16f, fill)
-        stroke.style = Paint.Style.STROKE
-        stroke.strokeWidth = max(2f, height * 0.002f)
-        stroke.color = 0x2EFFFFFF
-        rect.set(left, top, left + chipWidth, top + chipHeight)
-        canvas.drawRoundRect(rect, chipHeight * 0.30f, chipHeight * 0.30f, stroke)
-
-        // Gear badge, driven by the simulated gearbox instead of a speed lookup.
-        val gear = (world.car.gear + 1).coerceIn(1, DriveMath.GEAR_TOPS.size)
-        val gearWidth = chipHeight * 0.50f
-        val gearPulse = if (world.car.shifting) 0.5f + 0.5f * sin(world.elapsed * 26f) else 0f
-        rect.set(
-            left + chipHeight * 0.10f,
-            top + chipHeight * 0.13f,
-            left + chipHeight * 0.10f + gearWidth,
-            top + chipHeight * 0.67f
-        )
-        fill.color = blendColor(0x33FFC857, 0xCCFFC857.toInt(), gearPulse)
-        canvas.drawRoundRect(rect, chipHeight * 0.16f, chipHeight * 0.16f, fill)
-        textBold.color = if (gearPulse > 0.4f) 0xFF10202B.toInt() else GOLD
-        textBold.textAlign = Paint.Align.CENTER
-        textBold.textSize = chipHeight * 0.32f
-        canvas.drawText(
-            Fa.text("د${Fa.number(gear)}"),
-            rect.centerX(),
-            rect.centerY() + chipHeight * 0.11f,
-            textBold
-        )
-
-        val speedText = Fa.number(world.car.speedKmh.toInt())
-        textBlack.color = Color.WHITE
-        textBlack.textAlign = Paint.Align.RIGHT
-        textBlack.textSize = chipHeight * 0.40f
-        val speedRight = left + chipWidth - chipHeight * 0.16f
-        fitText(textBlack, speedText, chipWidth * 0.42f, chipHeight * 0.40f, chipHeight * 0.26f)
-        canvas.drawText(speedText, speedRight, top + chipHeight * 0.53f, textBlack)
-        val speedWidth = textBlack.measureText(speedText)
-        text.textAlign = Paint.Align.RIGHT
-        text.textSize = chipHeight * 0.20f
-        text.color = ICE
-        canvas.drawText("km/h", speedRight - speedWidth - chipHeight * 0.05f, top + chipHeight * 0.50f, text)
-
-        // Rev strip: reads the live RPM, with the red zone lit at the end.
-        val rpm = DriveMath.rpmFraction(world.car.rpm)
-        val barLeft = left + chipHeight * 0.13f
-        val barRight = left + chipWidth - chipHeight * 0.13f
-        val barTop = top + chipHeight * 0.735f
-        val barHeight = height * 0.018f
-        rect.set(barLeft, barTop, barRight, barTop + barHeight)
-        fill.color = 0x40101822
-        canvas.drawRoundRect(rect, barHeight * 0.5f, barHeight * 0.5f, fill)
-        val barWidth = (barRight - barLeft) * rpm
-        if (barWidth > barHeight * 0.6f) {
-            rect.set(barLeft, barTop, barLeft + barWidth, barTop + barHeight)
-            fill.color = if (rpm > 0.86f) CORAL else blendColor(MINT, GOLD, (rpm / 0.86f).coerceIn(0f, 1f))
-            canvas.drawRoundRect(rect, barHeight * 0.5f, barHeight * 0.5f, fill)
-        }
-        stroke.strokeWidth = max(1.2f, height * 0.0016f)
-        stroke.color = 0xAAFF7043.toInt()
-        val redlineX = barLeft + (barRight - barLeft) * 0.86f
-        canvas.drawLine(redlineX, barTop - barHeight * 0.25f, redlineX, barTop + barHeight * 1.25f, stroke)
-    }
-
-    private fun drawPauseButton(canvas: Canvas, r: RectF, height: Float) {
-        fill.color = PANEL
-        canvas.drawRoundRect(r, height * 0.024f, height * 0.024f, fill)
-        stroke.style = Paint.Style.STROKE
-        stroke.strokeWidth = max(2f, height * 0.0022f)
-        stroke.color = 0x3AFFFFFF
-        canvas.drawRoundRect(r, height * 0.024f, height * 0.024f, stroke)
-
-        val barWidth = r.width() * 0.13f
-        val barHeight = r.height() * 0.36f
-        val gap = r.width() * 0.14f
-        val cx = r.centerX()
-        val cy = r.centerY()
-        fill.color = 0xFFF2F6F9.toInt()
-        rect.set(cx - gap / 2f - barWidth, cy - barHeight / 2f, cx - gap / 2f, cy + barHeight / 2f)
-        canvas.drawRoundRect(rect, barWidth * 0.4f, barWidth * 0.4f, fill)
-        rect.set(cx + gap / 2f, cy - barHeight / 2f, cx + gap / 2f + barWidth, cy + barHeight / 2f)
-        canvas.drawRoundRect(rect, barWidth * 0.4f, barWidth * 0.4f, fill)
-    }
-
-    /**
-     * Analogue pedal rails.  Gas and brake are vertical sliders in the bottom
-     * corners; the fill follows the same smoothed value the car simulation uses,
-     * so the thumb under the player's finger and the throttle never disagree.
-     */
-    private fun drawPedalSliders(
-        canvas: Canvas,
-        layout: GameLayout,
-        gas: Float,
-        brake: Float,
-        height: Float,
-        enabled: Boolean
-    ) {
-        drawPedalSlider(
-            canvas, layout.brakeTrack, brake, "ترمز", "BRAKE",
-            0xFFFF6B5E.toInt(), height, enabled
-        )
-        drawPedalSlider(
-            canvas, layout.gasTrack, gas, "گاز", "GAS",
-            0xFF57D98A.toInt(), height, enabled
-        )
-    }
-
-    private fun drawPedalSlider(
-        canvas: Canvas,
-        track: RectF,
-        rawValue: Float,
-        label: String,
-        latin: String,
-        accent: Int,
-        height: Float,
-        enabled: Boolean
-    ) {
-        val value = rawValue.coerceIn(0f, 1f)
-        val active = value > 0.02f
-        val dim = if (enabled) 1f else 0.45f
-        val railRadius = track.width() * 0.46f
-        val inset = track.width() * 0.15f
-        val innerLeft = track.left + inset
-        val innerRight = track.right - inset
-        val travelTop = track.top + inset
-        val travelBottom = track.bottom - inset
-
-        // Name plate above the rail.
-        val labelH = height * 0.050f
-        val labelW = track.width() * 1.12f
-        val labelLeft = track.centerX() - labelW / 2f
-        val labelTop = track.top - height * 0.060f
-        rect.set(labelLeft, labelTop, labelLeft + labelW, labelTop + labelH)
-        fill.shader = null
-        fill.color = withAlpha(accent, ((if (active) 0x38 else 0x1B) * dim).toInt())
-        canvas.drawRoundRect(rect, labelH * 0.34f, labelH * 0.34f, fill)
-        stroke.style = Paint.Style.STROKE
-        stroke.strokeWidth = max(1.5f, height * 0.002f)
-        stroke.color = withAlpha(accent, ((if (active) 0xCC else 0x55) * dim).toInt())
-        canvas.drawRoundRect(rect, labelH * 0.34f, labelH * 0.34f, stroke)
-        textBold.textAlign = Paint.Align.CENTER
-        textBold.textSize = labelH * 0.34f
-        textBold.color = withAlpha(if (active) Color.WHITE else accent, (255 * dim).toInt())
-        canvas.drawText(Fa.text(label), rect.centerX(), labelTop + labelH * 0.47f, textBold)
-        text.textAlign = Paint.Align.CENTER
-        text.textSize = labelH * 0.17f
-        text.color = withAlpha(accent, (0x99 * dim).toInt())
-        canvas.drawText(latin, rect.centerX(), labelTop + labelH * 0.82f, text)
-
-        // Rail shadow and glass body.
-        rect.set(track.left, track.top + height * 0.006f, track.right, track.bottom + height * 0.006f)
-        fill.color = 0x33000000
-        canvas.drawRoundRect(rect, railRadius, railRadius, fill)
-        rect.set(track.left, track.top, track.right, track.bottom)
-        fill.color = withAlpha(0xFF08111A.toInt(), (0x99 * dim).toInt())
-        canvas.drawRoundRect(rect, railRadius, railRadius, fill)
-
-        // Filled travel, rising from the bottom of the rail.
-        val levelY = travelBottom - (travelBottom - travelTop) * value
-        if (value > 0.004f) {
-            rect.set(innerLeft, levelY, innerRight, travelBottom)
-            fill.color = withAlpha(accent, (0x50 * dim).toInt())
-            canvas.drawRoundRect(rect, inset * 0.55f, inset * 0.55f, fill)
-            val coreHalf = (innerRight - innerLeft) * 0.17f
-            rect.set(track.centerX() - coreHalf, levelY + inset * 0.25f, track.centerX() + coreHalf, travelBottom)
-            fill.color = withAlpha(accent, (0x66 * dim).toInt())
-            canvas.drawRoundRect(rect, coreHalf, coreHalf, fill)
-            fill.color = withAlpha(accent, (0x33 * dim).toInt())
-            canvas.drawCircle(track.centerX(), levelY, inset * 2.1f, fill)
-        }
-
-        // Ten-step scale; major ticks every half.
-        stroke.style = Paint.Style.STROKE
-        stroke.strokeCap = Paint.Cap.ROUND
-        for (i in 0..10) {
-            val t = i / 10f
-            val y = travelBottom - (travelBottom - travelTop) * t
-            val major = i % 5 == 0
-            stroke.strokeWidth = if (major) height * 0.0028f else height * 0.0018f
-            stroke.color = if (t <= value + 0.001f) {
-                withAlpha(accent, ((if (major) 0xAA else 0x66) * dim).toInt())
-            } else {
-                withAlpha(0xFFFFFFFF.toInt(), ((if (major) 0x30 else 0x1A) * dim).toInt())
-            }
-            val tickHalf = (innerRight - innerLeft) * (if (major) 0.82f else 0.50f) * 0.5f
-            canvas.drawLine(track.centerX() - tickHalf, y, track.centerX() + tickHalf, y, stroke)
-        }
-
-        // Thumb: wide grip bar that overhangs the rail, easy to find by touch.
-        val thumbHalf = height * 0.017f
-        val thumbLeft = track.left - height * 0.009f
-        val thumbRight = track.right + height * 0.009f
-        val thumbY = levelY.coerceIn(track.top + thumbHalf, track.bottom - thumbHalf)
-        rect.set(
-            thumbLeft + height * 0.004f, thumbY - thumbHalf + height * 0.006f,
-            thumbRight + height * 0.004f, thumbY + thumbHalf + height * 0.006f
-        )
-        fill.color = 0x44000000
-        canvas.drawRoundRect(rect, thumbHalf, thumbHalf, fill)
-        rect.set(thumbLeft, thumbY - thumbHalf, thumbRight, thumbY + thumbHalf)
-        fill.color = withAlpha(accent, ((if (active) 0xF2 else 0xB3) * dim).toInt())
-        canvas.drawRoundRect(rect, thumbHalf, thumbHalf, fill)
-        rect.set(
-            thumbLeft + height * 0.010f, thumbY - thumbHalf * 0.62f,
-            thumbRight - height * 0.010f, thumbY - thumbHalf * 0.12f
-        )
-        fill.color = withAlpha(0xFFFFFFFF.toInt(), (0x3A * dim).toInt())
-        canvas.drawRoundRect(rect, thumbHalf * 0.4f, thumbHalf * 0.4f, fill)
-        stroke.strokeWidth = max(1.5f, height * 0.0024f)
-        stroke.color = withAlpha(0xFF10202B.toInt(), (0x77 * dim).toInt())
-        for (i in -1..1) {
-            val gx = track.centerX() + i * height * 0.016f
-            canvas.drawLine(gx, thumbY - thumbHalf * 0.32f, gx, thumbY + thumbHalf * 0.32f, stroke)
-        }
-        if (active) {
-            stroke.strokeWidth = max(1.5f, height * 0.002f)
-            stroke.color = withAlpha(accent, (0x66 * dim).toInt())
-            rect.set(
-                thumbLeft - height * 0.004f, thumbY - thumbHalf - height * 0.004f,
-                thumbRight + height * 0.004f, thumbY + thumbHalf + height * 0.004f
-            )
-            canvas.drawRoundRect(
-                rect,
-                thumbHalf + height * 0.004f,
-                thumbHalf + height * 0.004f,
-                stroke
-            )
-        }
-
-        // Live percentage under the rail.
-        textBold.textAlign = Paint.Align.CENTER
-        textBold.textSize = height * 0.028f
-        textBold.color = withAlpha(if (active) accent else ICE, (0xCC * dim).toInt())
-        canvas.drawText(
-            Fa.text("${Fa.number((value * 100f).toInt())}٪"),
-            track.centerX(),
-            track.bottom + height * 0.031f,
-            textBold
-        )
-    }
-
-    /**
-     * Airborne attitude board.  v4 has no air steering on purpose, so this panel
-     * reports time and attitude instead of pretending the pedals can save the jump.
-     */
-    private fun drawAirPanel(canvas: Canvas, world: GameWorld, width: Float, height: Float) {
-        val panelW = min(width * 0.34f, height * 0.54f)
-        val panelH = height * 0.122f
-        val left = (width - panelW) / 2f
-        val top = height * 0.026f
-        val radius = panelH * 0.26f
-
-        rect.set(left + panelH * 0.03f, top + panelH * 0.06f, left + panelW + panelH * 0.03f, top + panelH * 1.06f)
-        fill.shader = null
-        fill.color = 0x33000000
-        canvas.drawRoundRect(rect, radius, radius, fill)
-
-        rect.set(left, top, left + panelW, top + panelH)
-        fill.color = 0xD90B141C.toInt()
-        canvas.drawRoundRect(rect, radius, radius, fill)
-        stroke.style = Paint.Style.STROKE
-        stroke.strokeWidth = max(2f, height * 0.0024f)
-        stroke.color = 0x66FFC857
-        canvas.drawRoundRect(rect, radius, radius, stroke)
-
-        textBold.textAlign = Paint.Align.RIGHT
-        textBold.textSize = panelH * 0.21f
-        textBold.color = GOLD
-        canvas.drawText(Fa.text("تو هوا"), left + panelW - panelH * 0.20f, top + panelH * 0.28f, textBold)
-
-        // Zero-control badge, left side of the header.
-        val chipW = panelW * 0.30f
-        val chipH = panelH * 0.21f
-        val chipLeft = left + panelH * 0.18f
-        val chipTop = top + panelH * 0.095f
-        rect.set(chipLeft, chipTop, chipLeft + chipW, chipTop + chipH)
-        fill.color = 0x33FF7043
-        canvas.drawRoundRect(rect, chipH * 0.5f, chipH * 0.5f, fill)
-        stroke.strokeWidth = max(1.5f, height * 0.0018f)
-        stroke.color = 0x66FF7043
-        canvas.drawRoundRect(rect, chipH * 0.5f, chipH * 0.5f, stroke)
-        text.textAlign = Paint.Align.CENTER
-        text.textSize = chipH * 0.50f
-        text.color = 0xFFFFB4A2.toInt()
-        canvas.drawText(Fa.text("کنترل ۰٪"), rect.centerX(), rect.centerY() + chipH * 0.18f, text)
-
-        // Attitude gauge: nose-up on the right, nose-down on the left.
-        val barY = top + panelH * 0.60f
-        val half = panelW * 0.34f
-        val cx = left + panelW / 2f
-        stroke.style = Paint.Style.STROKE
-        stroke.strokeCap = Paint.Cap.ROUND
-        stroke.strokeWidth = panelH * 0.038f
-        stroke.color = 0x553A4B5A
-        canvas.drawLine(cx - half, barY, cx + half, barY, stroke)
-        stroke.color = 0x557CFFB2
-        canvas.drawLine(cx - half * 0.16f, barY, cx + half * 0.16f, barY, stroke)
-        stroke.strokeWidth = max(1.5f, height * 0.002f)
-        stroke.color = 0x66FFFFFF
-        canvas.drawLine(cx, barY - panelH * 0.055f, cx, barY + panelH * 0.055f, stroke)
-
-        text.textAlign = Paint.Align.LEFT
-        text.textSize = panelH * 0.10f
-        text.color = 0x66DFF0FA.toInt()
-        canvas.drawText("▼", cx - half - panelH * 0.11f, barY + panelH * 0.035f, text)
-        text.textAlign = Paint.Align.RIGHT
-        canvas.drawText("▲", cx + half + panelH * 0.11f, barY + panelH * 0.035f, text)
-
-        val maxAngle = 1.2f
-        val angle = world.car.angle.coerceIn(-maxAngle, maxAngle)
-        val markerX = cx - (angle / maxAngle) * half
-        val safe = abs(angle) < 0.20f
-        fill.color = withAlpha(if (safe) MINT else GOLD, 0x33)
-        canvas.drawCircle(markerX, barY, panelH * 0.17f, fill)
-        fill.color = if (safe) MINT else GOLD
-        canvas.drawCircle(markerX, barY, panelH * 0.075f, fill)
-
-        text.textAlign = Paint.Align.CENTER
-        text.textSize = panelH * 0.108f
-        text.color = 0x99BFE0EE.toInt()
-        canvas.drawText(
-            Fa.text("هوا ${Fa.decimal(world.airTime, 1)} ثانیه • گاز و ترمز فقط چرخ رو می‌چرخونن"),
-            cx,
-            top + panelH * 0.91f,
-            text
-        )
-    }
-
-    // ------------------------------------------------------------- overlays
+    ) = hud.drawHud(canvas, world, width, height, gas, brake)
 
     private fun drawPauseOverlay(canvas: Canvas, world: GameWorld, width: Float, height: Float) {
         drawOverlayBackdrop(canvas, width, height)
@@ -1778,7 +1287,12 @@ class GameRenderer {
         if (!world.goalReached) {
             text.color = 0xFFFFD180.toInt()
             canvas.drawText(
-                Fa.text("${Fa.number((world.goalDistance - world.distance).coerceAtLeast(0f).toInt())} متر تا جایزه محیط"),
+                Fa.text(
+                    Loc.pick(
+                        "${Fa.number((world.goalDistance - world.distance).coerceAtLeast(0f).toInt())} متر تا جایزه محیط",
+                        "${Fa.number((world.goalDistance - world.distance).coerceAtLeast(0f).toInt())} m to biome reward"
+                    )
+                ),
                 width / 2f,
                 top + panelH * 0.865f,
                 text
@@ -1808,9 +1322,17 @@ class GameRenderer {
         val chipW = inner / 3f
         val chipH = height * 0.070f
         val start = (width - inner) / 2f
-        drawStatChip(canvas, start, y, chipW, chipH, "مسافت", "${Fa.number(world.distance.toInt())} متر", GOLD, height)
-        drawStatChip(canvas, start + chipW, y, chipW, chipH, "سکه", Fa.number(world.runCoins), 0xFFFFD180.toInt(), height)
-        drawStatChip(canvas, start + chipW * 2f, y, chipW, chipH, "بهترین پرش", "${Fa.decimal(world.bestAirTime, 1)} ثانیه", MINT, height)
+        drawStatChip(
+            canvas, start, y, chipW, chipH, Loc.pick("مسافت", "Distance"),
+            Loc.pick("${Fa.number(world.distance.toInt())} متر", "${Fa.number(world.distance.toInt())} m"),
+            GOLD, height
+        )
+        drawStatChip(canvas, start + chipW, y, chipW, chipH, Loc.pick("سکه", "Coins"), Fa.number(world.runCoins), 0xFFFFD180.toInt(), height)
+        drawStatChip(
+            canvas, start + chipW * 2f, y, chipW, chipH, Loc.pick("بهترین پرش", "Best jump"),
+            Loc.pick("${Fa.decimal(world.bestAirTime, 1)} ثانیه", "${Fa.decimal(world.bestAirTime, 1)} s"),
+            MINT, height
+        )
     }
 
     /** Set by GameView before drawing so the overlay matches the preference. */
@@ -1874,9 +1396,18 @@ class GameRenderer {
         canvas.drawText(Fa.text("داغون شدی!"), width / 2f, top + panelH * 0.135f, textBlack)
 
         val reason = when (world.crashCause) {
-            CrashCause.ROOF -> "سقف خورد زمین. ماشین و غرورت هر دو داغون؛ گند زدی، داداش."
-            CrashCause.FLIP -> "اون‌قدر چرخیدی که خودت هم گم شدی. این چرخش کوفتی به دردت نمی‌خورد."
-            else -> "سرعت بود یا بی‌احتیاطی؟ فرقی نداره؛ بلند شو، قراضه رو بکش بالا."
+            CrashCause.ROOF -> Loc.pick(
+                "سقف خورد زمین. ماشین و غرورت هر دو داغون؛ گند زدی، داداش.",
+                "Roof hit the dirt. Car and pride are both wrecked; that one was rough."
+            )
+            CrashCause.FLIP -> Loc.pick(
+                "اون‌قدر چرخیدی که خودت هم گم شدی. این چرخش کوفتی به دردت نمی‌خورد.",
+                "You spun so long you lost track. That flip was not worth it."
+            )
+            else -> Loc.pick(
+                "سرعت بود یا بی‌احتیاطی؟ فرقی نداره؛ بلند شو، قراضه رو بکش بالا.",
+                "Speed or carelessness? Doesn't matter; get up and haul that wreck out."
+            )
         }
         text.textAlign = Paint.Align.CENTER
         text.textSize = height * 0.027f
@@ -1898,7 +1429,7 @@ class GameRenderer {
         textMedium.color = ICE
         textMedium.textAlign = Paint.Align.LEFT
         textMedium.textSize = height * 0.032f
-        canvas.drawText("متر", width / 2f - height * 0.010f + distanceWidth + height * 0.016f, top + panelH * 0.390f, textMedium)
+        canvas.drawText(Fa.text("متر"), width / 2f - height * 0.010f + distanceWidth + height * 0.016f, top + panelH * 0.390f, textMedium)
 
         if (world.newRecord) {
             val pulse = 0.5f + 0.5f * sin(world.elapsed * 4.2f)
@@ -1914,7 +1445,12 @@ class GameRenderer {
             text.textAlign = Paint.Align.CENTER
             text.textSize = height * 0.027f
             canvas.drawText(
-                Fa.text("رکوردت ${Fa.number(world.bestDistance.toInt())} متره؛ نزدیک بودی."),
+                Fa.text(
+                    Loc.pick(
+                        "رکوردت ${Fa.number(world.bestDistance.toInt())} متره؛ نزدیک بودی.",
+                        "Your best is ${Fa.number(world.bestDistance.toInt())} m; so close."
+                    )
+                ),
                 width / 2f,
                 top + panelH * 0.458f,
                 text
@@ -1939,7 +1475,10 @@ class GameRenderer {
         text.color = 0x99CFE4F1.toInt()
         canvas.drawText(
             Fa.text(
-                "سرعت اوج ${Fa.number(world.topSpeedKmh.toInt())} km/h • زمان ${Fa.decimal(world.crashAt.coerceAtLeast(0f), 1)} ثانیه"
+                Loc.pick(
+                    "سرعت اوج ${Fa.number(world.topSpeedKmh.toInt())} km/h • زمان ${Fa.decimal(world.crashAt.coerceAtLeast(0f), 1)} ثانیه",
+                    "Peak ${Fa.number(world.topSpeedKmh.toInt())} km/h • time ${Fa.decimal(world.crashAt.coerceAtLeast(0f), 1)} s"
+                )
             ),
             width / 2f,
             top + panelH * 0.755f,
@@ -1960,7 +1499,12 @@ class GameRenderer {
             text.color = 0xFFFFD180.toInt()
             val remaining = (world.goalDistance - world.distance).coerceAtLeast(0f)
             canvas.drawText(
-                Fa.text("${Fa.number(remaining.toInt())} متر تا جایزه محیط مونده بود"),
+                Fa.text(
+                    Loc.pick(
+                        "${Fa.number(remaining.toInt())} متر تا جایزه محیط مونده بود",
+                        "${Fa.number(remaining.toInt())} m short of the biome reward"
+                    )
+                ),
                 width / 2f,
                 top + panelH * 0.955f,
                 text

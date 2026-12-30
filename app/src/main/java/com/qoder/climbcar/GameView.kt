@@ -18,6 +18,7 @@ import android.widget.EditText
 import android.widget.FrameLayout
 import com.qoder.climbcar.audio.Haptics
 import com.qoder.climbcar.audio.SoundManager
+import com.qoder.climbcar.i18n.Loc
 import com.qoder.climbcar.game.AchievementState
 import com.qoder.climbcar.game.Achievements
 import com.qoder.climbcar.game.Biome
@@ -223,21 +224,32 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             val biome = world?.biome ?: selectedBiome
             store.markGoalCompleted(biome)
             completedGoals = store.completedGoalIds()
-            message = "هدف ${biome.label} ترکید! +${Fa.number(coins)} سکه"
+            val text = Loc.pick(
+                "هدف ${Loc.translate(biome.label)} ترکید! +${Fa.number(coins)} سکه",
+                "${Loc.translate(biome.label)} goal smashed! +${Fa.number(coins)} coins"
+            )
+            message = text
             messageUntilNanos = System.nanoTime() + 5_000_000_000L
-            showNotice("هدف ${biome.label} ترکید! +${Fa.number(coins)} سکه", 3.4f)
+            showNotice(text, 3.4f)
             sound.playUnlock()
             haptics.tick(26L, 150)
         }
 
         override fun onMilestone(meters: Int, coins: Int) {
-            showNotice("${Fa.number(meters)} متر ترکید! +${Fa.number(coins)} سکه", 2.2f)
+            showNotice(
+                Loc.pick(
+                    "${Fa.number(meters)} متر ترکید! +${Fa.number(coins)} سکه",
+                    "${Fa.number(meters)} m cleared! +${Fa.number(coins)} coins"
+                ),
+                2.2f
+            )
             sound.playMilestone()
             haptics.tick(7L, 55)
         }
     }
 
     init {
+        Loc.setLocale(store.locale)
         Fonts.load(context)
         holder.addCallback(this)
         isFocusable = true
@@ -475,7 +487,13 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             0 -> {
                 if (world.state == GameState.RUNNING && world.distance < 14f) {
                     if (activeCoach() == null) {
-                        showCoach("خط گاز رو با انگشت بکش بالا، داداش", 5.2f)
+                        showCoach(
+                            Loc.pick(
+                                "خط گاز رو با انگشت بکش بالا، داداش",
+                                "Drag the throttle track up with your finger, mate"
+                            ),
+                            5.2f
+                        )
                     }
                 } else {
                     tutorialStage = 1
@@ -485,7 +503,13 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
 
             1 -> {
                 if (world.state == GameState.RUNNING && world.airTime > 0.24f) {
-                    showCoach("تو هوا فرمان نداری؛ گاز و ترمز فقط چرخ رو می‌چرخونن", 4.2f)
+                    showCoach(
+                        Loc.pick(
+                            "تو هوا فرمان نداری؛ گاز و ترمز فقط چرخ رو می‌چرخونن",
+                            "No steering in the air; throttle and brake only spin the wheels"
+                        ),
+                        4.2f
+                    )
                     tutorialStage = 2
                 }
             }
@@ -494,7 +518,13 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 if (world.state == GameState.RUNNING && !world.car.isAirborne &&
                     world.bestAirTime > 0.5f
                 ) {
-                    showCoach("زاویه صاف قبل از پرش = فرود نرم. تو هوا کاری دستت نیست.", 4.2f)
+                    showCoach(
+                        Loc.pick(
+                            "زاویه صاف قبل از پرش = فرود نرم. تو هوا کاری دستت نیست.",
+                            "Level before the jump = soft landing. You can't fix it mid-air."
+                        ),
+                        4.2f
+                    )
                     tutorialStage = 3
                     store.tutorialSeen = true
                 }
@@ -548,7 +578,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             sensitivityIndex = sensitivityIndex,
             guidePage = guidePage,
             message = messageText,
-            messageLife = life
+            messageLife = life,
+            english = Loc.english
         )
     }
 
@@ -665,7 +696,10 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 if (!runBanked) bankRun(current, crashed = current.state == GameState.CRASHED)
                 store.recordBest(max(current.bestDistance, distance))
                 if (distance >= 5f) {
-                    summary = "این دور ${Fa.number(distance.toInt())} متر و ${Fa.number(runCoins)} سکه بود. دوباره بزن!"
+                    summary = Loc.pick(
+                        "این دور ${Fa.number(distance.toInt())} متر و ${Fa.number(runCoins)} سکه بود. دوباره بزن!",
+                        "That run: ${Fa.number(distance.toInt())} m and ${Fa.number(runCoins)} coins. Go again!"
+                    )
                 }
             }
             val reward = pendingRewardText
@@ -720,15 +754,24 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             haptics.tick(30L, 160)
             val total = newly.sumOf { it.reward }
             reward = if (newly.size == 1) {
-                "نشان «${newly[0].title}» باز شد! +${Fa.number(total)} سکه"
+                Loc.pick(
+                    "نشان «${Loc.translate(newly[0].title)}» باز شد! +${Fa.number(total)} سکه",
+                    "Badge “${Loc.translate(newly[0].title)}” unlocked! +${Fa.number(total)} coins"
+                )
             } else {
-                "${Fa.number(newly.size)} نشان باز شد! +${Fa.number(total)} سکه"
+                Loc.pick(
+                    "${Fa.number(newly.size)} نشان باز شد! +${Fa.number(total)} سکه",
+                    "${Fa.number(newly.size)} badges unlocked! +${Fa.number(total)} coins"
+                )
             }
         }
         if (dailyResult != null) {
             sound.playDaily()
             haptics.tick(24L, 140)
-            val dailyText = "چالش امروز زدی! +${Fa.number(dailyResult.reward)} سکه"
+            val dailyText = Loc.pick(
+                "چالش امروز زدی! +${Fa.number(dailyResult.reward)} سکه",
+                "Daily challenge cleared! +${Fa.number(dailyResult.reward)} coins"
+            )
             reward = if (reward.isEmpty()) dailyText else "$reward  •  $dailyText"
         }
         if (reward.isNotEmpty()) pendingRewardText = reward
@@ -759,6 +802,14 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         sound.playTick()
     }
 
+    private fun toggleLocale() {
+        Loc.setLocale(if (Loc.english) "fa" else "en")
+        store.locale = if (Loc.english) "en" else "fa"
+        refreshProfile()
+        sound.playTick()
+        haptics.tick(8L, 50)
+    }
+
     private fun selectQuality(index: Int) {
         if (index == 4) {
             qualityAuto = true
@@ -773,7 +824,13 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         applyQuality()
         sound.playTick()
         haptics.tick(10L, 70)
-        showMessage("گرافیک: ${quality.label} • ${quality.description}", 3.4f)
+        showMessage(
+            Loc.pick(
+                "گرافیک: ${Loc.translate(quality.label)} • ${Loc.translate(quality.description)}",
+                "Graphics: ${Loc.translate(quality.label)} • ${Loc.translate(quality.description)}"
+            ),
+            3.4f
+        )
     }
 
     private fun applyQuality() {
@@ -928,7 +985,12 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                             haptics.tick(8L, 60)
                         }
                     } else {
-                        showMessage("تا ${Fa.number(biome.unlockDistance.toInt())} متر برو، بعدش این محیط باز می‌شه")
+                        showMessage(
+                            Loc.pick(
+                                "تا ${Fa.number(biome.unlockDistance.toInt())} متر برو، بعدش این محیط باز می‌شه",
+                                "Reach ${Fa.number(biome.unlockDistance.toInt())} m to unlock this biome"
+                            )
+                        )
                         sound.playClick()
                     }
                 }
@@ -954,10 +1016,20 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                         haptics.tick(20L, 130)
                         val badge = claimNow()
                         if (badge == null) {
-                            showMessage("${profile.label} خریداری شد. حالا بترکون!")
+                            showMessage(
+                                Loc.pick(
+                                    "${Loc.translate(profile.label)} خریداری شد. حالا بترکون!",
+                                    "${Loc.translate(profile.label)} purchased. Go tear it up!"
+                                )
+                            )
                         }
                     } else {
-                        showMessage("${Fa.number(profile.price - coins)} سکه کم داری، برو چند تا جمع کن")
+                        showMessage(
+                            Loc.pick(
+                                "${Fa.number(profile.price - coins)} سکه کم داری، برو چند تا جمع کن",
+                                "${Fa.number(profile.price - coins)} coins short. Go collect some more."
+                            )
+                        )
                         sound.playClick()
                     }
                 }
@@ -976,11 +1048,18 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 when {
                     layout.soundToggle.contains(x, y) -> toggleSound()
                     layout.hapticsToggle.contains(x, y) -> toggleHaptics()
+                    layout.languageToggle.contains(x, y) -> toggleLocale()
                     layout.resetTutorial.contains(x, y) -> {
                         store.tutorialSeen = false
                         tutorialStage = 0
                         sound.playTick()
-                        showMessage("آموزش دوباره روشن شد؛ از اول یاد بگیر.", 3f)
+                        showMessage(
+                            Loc.pick(
+                                "آموزش دوباره روشن شد؛ از اول یاد بگیر.",
+                                "Tutorial re-enabled. Learn the ropes again."
+                            ),
+                            3f
+                        )
                     }
 
                     layout.resetProgress.contains(x, y) -> showResetDialog()
@@ -1029,7 +1108,13 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         sound.playAchievement()
         haptics.tick(30L, 160)
         val total = newly.sumOf { it.reward }
-        showMessage("نشان باز شد! +${Fa.number(total)} سکه", 3.2f)
+        showMessage(
+            Loc.pick(
+                "نشان باز شد! +${Fa.number(total)} سکه",
+                "Badge unlocked! +${Fa.number(total)} coins"
+            ),
+            3.2f
+        )
         return ""
     }
 
@@ -1133,7 +1218,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         val activity = context as? Activity ?: return
         val input = EditText(activity).apply {
             setText(store.driverName)
-            hint = "اسمت رو بنویس"
+            hint = Loc.pick("اسمت رو بنویس", "Write your name")
             isSingleLine = true
             textSize = 18f
             gravity = Gravity.CENTER
@@ -1146,25 +1231,36 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             addView(input, ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         }
         AlertDialog.Builder(activity)
-            .setTitle("اسم راننده")
+            .setTitle(Loc.pick("اسم راننده", "Driver name"))
             .setView(container)
-            .setPositiveButton("ذخیره") { _, _ ->
+            .setPositiveButton(Loc.pick("ذخیره", "Save")) { _, _ ->
                 store.renameDriver(input.text.toString())
                 driverName = store.driverName
                 sound.playTick()
                 haptics.tick(8L, 55)
-                showMessage("اسمت شد ${store.driverName}. حالا باکلاس شدی.", 3f)
+                showMessage(
+                    Loc.pick(
+                        "اسمت شد ${store.driverName}. حالا باکلاس شدی.",
+                        "Your name is now ${store.driverName}. Looking sharp."
+                    ),
+                    3f
+                )
             }
-            .setNegativeButton("بی‌خیال", null)
+            .setNegativeButton(Loc.pick("بی‌خیال", "Cancel"), null)
             .show()
     }
 
     private fun showResetDialog() {
         val activity = context as? Activity ?: return
         AlertDialog.Builder(activity)
-            .setTitle("پاک کردن همه‌چیز؟")
-            .setMessage("همه سکه‌ها، ماشین‌ها، رکوردها و نشان‌ها می‌رن. اسم و تنظیمات می‌مونه. مطمئنی؟")
-            .setPositiveButton("آره، پاک کن") { _, _ ->
+            .setTitle(Loc.pick("پاک کردن همه‌چیز؟", "Erase everything?"))
+            .setMessage(
+                Loc.pick(
+                    "همه سکه‌ها، ماشین‌ها، رکوردها و نشان‌ها می‌رن. اسم و تنظیمات می‌مونه. مطمئنی؟",
+                    "All coins, cars, records and badges will be gone. Your name and settings stay. Are you sure?"
+                )
+            )
+            .setPositiveButton(Loc.pick("آره، پاک کن", "Yes, erase it")) { _, _ ->
                 store.clearProgress()
                 selectedBiome = Biome.MEADOW
                 selectedCar = CarProfile.CORAL
@@ -1173,9 +1269,15 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 applyQuality()
                 sound.playPurchase()
                 haptics.tick(26L, 150)
-                showMessage("همه‌چیز ریست شد. از صفر شروع کن، قهرمان.", 3.6f)
+                showMessage(
+                    Loc.pick(
+                        "همه‌چیز ریست شد. از صفر شروع کن، قهرمان.",
+                        "Everything reset. Start fresh, champion."
+                    ),
+                    3.6f
+                )
             }
-            .setNegativeButton("نه، ولش کن", null)
+            .setNegativeButton(Loc.pick("نه، ولش کن", "No, leave it"), null)
             .show()
     }
 

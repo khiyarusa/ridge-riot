@@ -1,5 +1,6 @@
 package com.qoder.climbcar.game
 
+import com.qoder.climbcar.i18n.Loc
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.exp
@@ -333,7 +334,7 @@ class GameWorld(
                     reward.coins,
                     car.x,
                     car.y - 1.55f,
-                    "هدف محیط  +${reward.coins}",
+                    Loc.pick("هدف محیط  +${reward.coins}", "Biome goal  +${reward.coins}"),
                     0xFF7CFFB2.toInt()
                 )
                 listener?.onGoalCompleted(reward.coins)
@@ -344,7 +345,7 @@ class GameWorld(
                     reward.coins,
                     car.x + 0.4f,
                     car.y - 0.95f,
-                    "${reward.meters} متر  +${reward.coins}",
+                    Loc.pick("${reward.meters} متر  +${reward.coins}", "${reward.meters} m  +${reward.coins}"),
                     0xFF9BE7FF.toInt()
                 )
                 listener?.onMilestone(reward.meters, reward.coins)
@@ -379,7 +380,7 @@ class GameWorld(
                     runCoins += 1
                     listener?.onCoinCollected(1)
                     spawnCoinSparkle(coin.x, coin.y)
-                    popups.add(Popup("+۱", coin.x, coin.y - 0.28f, 0.85f, 0.85f, 0xFFFFC857.toInt()))
+                    popups.add(Popup(Loc.pick("+۱", "+1"), coin.x, coin.y - 0.28f, 0.85f, 0.85f, 0xFFFFC857.toInt()))
                 }
             }
             index++
@@ -404,7 +405,7 @@ class GameWorld(
             flips > 0 -> {
                 val bonus = flips * 3
                 trickCount += 1
-                awardCoins(bonus, car.x, car.y - 1.1f, "چرخش ×$flips", 0xFFFF7043.toInt())
+                awardCoins(bonus, car.x, car.y - 1.1f, Loc.pick("چرخش ×$flips", "Flip ×$flips"), 0xFFFF7043.toInt())
                 listener?.onTrick(flips, airTime, bonus)
                 shake = min(1f, shake + 0.25f)
             }
@@ -416,7 +417,7 @@ class GameWorld(
                     bonus,
                     car.x,
                     car.y - 1.1f,
-                    String.format(Locale.US, "پرش %.1f ثانیه", airTime),
+                    Loc.pick(String.format(Locale.US, "پرش %.1f ثانیه", airTime), String.format(Locale.US, "Air %.1f s", airTime)),
                     0xFF7CFFB2.toInt()
                 )
                 listener?.onTrick(0, airTime, bonus)

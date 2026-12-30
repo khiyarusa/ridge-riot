@@ -1,5 +1,8 @@
 package com.qoder.climbcar.game
 
+import com.qoder.climbcar.i18n.Loc
+import java.util.Locale
+
 /**
  * One deterministic challenge per UTC day.  The same day always produces the same
  * target on every device, with no server and no extra assets.
@@ -28,16 +31,19 @@ data class DailyChallenge(
         }
 
     fun formatTarget(): String = when (type) {
-        DailyType.DISTANCE -> "${target.toInt()} متر"
-        DailyType.COINS -> "${target.toInt()} سکه"
-        DailyType.AIR -> "${target.toInt()} ثانیه"
+        DailyType.DISTANCE -> Loc.pick("${target.toInt()} متر", "${target.toInt()} m")
+        DailyType.COINS -> Loc.pick("${target.toInt()} سکه", "${target.toInt()} coins")
+        DailyType.AIR -> Loc.pick("${target.toInt()} ثانیه", "${target.toInt()} s")
         DailyType.SPEED -> "${target.toInt()} km/h"
     }
 
     fun formatValue(value: Float): String = when (type) {
-        DailyType.DISTANCE -> "${value.toInt()}/${target.toInt()} متر"
-        DailyType.COINS -> "${value.toInt()}/${target.toInt()} سکه"
-        DailyType.AIR -> "${FaNumber.oneDecimal(value)}/${target.toInt()} ثانیه"
+        DailyType.DISTANCE -> Loc.pick("${value.toInt()}/${target.toInt()} متر", "${value.toInt()}/${target.toInt()} m")
+        DailyType.COINS -> Loc.pick("${value.toInt()}/${target.toInt()} سکه", "${value.toInt()}/${target.toInt()} coins")
+        DailyType.AIR -> {
+            val v = FaNumber.oneDecimal(value)
+            Loc.pick("$v/${target.toInt()} ثانیه", "$v/${target.toInt()} s")
+        }
         DailyType.SPEED -> "${value.toInt()}/${target.toInt()} km/h"
     }
 }
@@ -58,6 +64,7 @@ data class DailySnapshot(
  */
 object FaNumber {
     fun oneDecimal(value: Float): String {
+        if (Loc.english) return String.format(Locale.US, "%.1f", value)
         val rounded = kotlin.math.round(value * 10f) / 10f
         val whole = rounded.toInt()
         val fraction = kotlin.math.round((rounded - whole) * 10f).toInt()
@@ -98,8 +105,14 @@ object Daily {
                     type = type,
                     target = target,
                     reward = reward,
-                    title = "امروز ${target.toInt()} متر بزن",
-                    hint = "یه دور تمیز، بدون داغونی. جایزه‌ش ${reward} سکه‌ست."
+                    title = Loc.pick(
+                        "امروز ${target.toInt()} متر بزن",
+                        "Ride ${target.toInt()} m today"
+                    ),
+                    hint = Loc.pick(
+                        "یه دور تمیز، بدون داغونی. جایزه‌ش ${reward} سکه‌ست.",
+                        "One clean run, no crashes. Pays ${reward} coins."
+                    )
                 )
             }
 
@@ -110,8 +123,14 @@ object Daily {
                     type = type,
                     target = target,
                     reward = reward,
-                    title = "امروز ${target.toInt()} سکه بچسبون",
-                    hint = "مسیرهای طلایی رو دنبال کن؛ ${reward} سکه جایزه داره."
+                    title = Loc.pick(
+                        "امروز ${target.toInt()} سکه بچسبون",
+                        "Grab ${target.toInt()} coins today"
+                    ),
+                    hint = Loc.pick(
+                        "مسیرهای طلایی رو دنبال کن؛ ${reward} سکه جایزه داره.",
+                        "Follow the golden trails; ${reward} coins reward."
+                    )
                 )
             }
 
@@ -122,8 +141,14 @@ object Daily {
                     type = type,
                     target = target,
                     reward = reward,
-                    title = "امروز ${target.toInt()} ثانیه پرواز کن",
-                    hint = "جمع پرش‌های یک دور. ${reward} سکه منتظرته."
+                    title = Loc.pick(
+                        "امروز ${target.toInt()} ثانیه پرواز کن",
+                        "Fly for ${target.toInt()} s today"
+                    ),
+                    hint = Loc.pick(
+                        "جمع پرش‌های یک دور. ${reward} سکه منتظرته.",
+                        "Total air time in one run. ${reward} coins waiting."
+                    )
                 )
             }
 
@@ -134,8 +159,14 @@ object Daily {
                     type = type,
                     target = target,
                     reward = reward,
-                    title = "امروز به ${target.toInt()} کیلومتر برس",
-                    hint = "سرعت لحظه‌ای، یه بار هم کافیه. ${reward} سکه جایزه."
+                    title = Loc.pick(
+                        "امروز به ${target.toInt()} کیلومتر برس",
+                        "Hit ${target.toInt()} km/h today"
+                    ),
+                    hint = Loc.pick(
+                        "سرعت لحظه‌ای، یه بار هم کافیه. ${reward} سکه جایزه.",
+                        "Peak speed, once is enough. ${reward} coins reward."
+                    )
                 )
             }
         }

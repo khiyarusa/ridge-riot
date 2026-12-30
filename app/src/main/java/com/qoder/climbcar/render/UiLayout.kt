@@ -15,6 +15,7 @@ class MenuLayout(
     val sensitivityChips: List<RectF>,
     val soundToggle: RectF,
     val hapticsToggle: RectF,
+    val languageToggle: RectF,
     val resetTutorial: RectF,
     val resetProgress: RectF,
     val guidePrev: RectF,
@@ -178,6 +179,7 @@ object UiLayout {
         val rowH = height * 0.078f
         val soundToggle = RectF(contentLeft, contentTop + height * 0.050f, leftColRight, contentTop + height * 0.050f + rowH)
         val hapticsToggle = RectF(contentLeft, contentTop + height * 0.145f, leftColRight, contentTop + height * 0.145f + rowH)
+        val languageToggle = RectF(contentLeft, contentTop + height * 0.240f, leftColRight, contentTop + height * 0.240f + rowH)
 
         val resetTop = contentTop + height * 0.560f
         val resetW = (leftColRight - contentLeft - height * 0.012f) / 2f
@@ -224,6 +226,7 @@ object UiLayout {
             sensitivityChips = sensitivityChips,
             soundToggle = soundToggle,
             hapticsToggle = hapticsToggle,
+            languageToggle = languageToggle,
             resetTutorial = resetTutorial,
             resetProgress = resetProgress,
             guidePrev = guidePrev,

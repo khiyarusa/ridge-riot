@@ -1,5 +1,6 @@
 package com.qoder.climbcar.render
 
+import com.qoder.climbcar.i18n.Loc
 import java.util.Locale
 
 /**
@@ -38,10 +39,13 @@ object Fa {
         return out.toString()
     }
 
-    fun text(text: String): String = rtl(digits(text))
+    fun text(text: String): String =
+        if (Loc.english) Loc.translate(text) else rtl(digits(text))
 
-    fun number(value: Int): String = digits(value.toString())
+    fun number(value: Int): String =
+        if (Loc.english) value.toString() else digits(value.toString())
 
     fun decimal(value: Float, decimals: Int = 1): String =
-        digits(String.format(Locale.US, "%.${decimals}f", value))
+        if (Loc.english) String.format(Locale.US, "%.${decimals}f", value)
+        else digits(String.format(Locale.US, "%.${decimals}f", value))
 }

@@ -9,215 +9,223 @@ import com.qoder.climbcar.game.Daily
 import com.qoder.climbcar.game.DailyChallenge
 import com.qoder.climbcar.game.DailySnapshot
 import com.qoder.climbcar.game.PlayerStats
+import com.qoder.climbcar.save.SaveData
+import com.qoder.climbcar.save.SaveFiles
+import com.qoder.climbcar.save.SaveMigration
 import kotlin.math.max
 
 /**
- * Tiny SharedPreferences wrapper.  The v1 keys are preserved so existing players
- * keep their record, coins and garage after the update.  New in v4: profile name,
- * graphics/control presets, lifetime counters, achievements and the daily run.
+ * Versioned save v2 facade. The v5 SharedPreferences blob is migrated once into a
+ * checksummed, atomically written file + backup; all mutations update memory and
+ * persist the snapshot so coins, cars and records survive updates and corruption.
  */
 class ProgressStore(context: Context) {
 
-    private companion object {
-        const val FILE = "climb_car"
-        const val KEY_BEST = "best_distance"
-        const val KEY_COINS = "coins"
-        const val KEY_SOUND = "sound_enabled"
-        const val KEY_HAPTICS = "haptics_enabled"
-        const val KEY_BIOME = "selected_biome"
-        const val KEY_CAR = "selected_car"
-        const val KEY_OWNED = "owned_cars"
-        const val KEY_GOALS = "completed_goals"
-        const val KEY_TUTORIAL = "tutorial_seen"
-        const val KEY_RUNS = "runs_played"
-        const val KEY_DRIVER = "driver_name"
-        const val KEY_QUALITY = "quality_level"
-        const val KEY_SENSITIVITY = "control_sensitivity"
+    private val dir = context.filesDir
+    private val legacy = context.getSharedPreferences(LEGACY_FILE, Context.MODE_PRIVATE)
+    private val data: SaveData
 
-        const val KEY_TOTAL_DISTANCE = "total_distance"
-        const val KEY_TOTAL_COINS = "total_coins_earned"
-        const val KEY_TOTAL_AIR = "total_air_time"
-        const val KEY_TOTAL_JUMPS = "total_jumps"
-        const val KEY_TOTAL_FLIPS = "total_flips"
-        const val KEY_TOTAL_CRASHES = "total_crashes"
-        const val KEY_TOP_SPEED = "top_speed_record"
-
-        const val KEY_ACHIEVEMENTS = "achievements_claimed"
-        const val KEY_DAILY_DAY = "daily_day"
-        const val KEY_DAILY_BEST = "daily_best"
-        const val KEY_DAILY_CLAIMED = "daily_claimed"
+    init {
+        val loaded = SaveFiles.load(dir)
+        if (loaded != null) {
+            data = loaded
+        } else {
+            data = SaveMigration.fromLegacy(legacy.all)
+            // Keep the original prefs untouched as a fallback, but write v2 now.
+            SaveFiles.save(dir, data)
+        }
     }
 
-    private val prefs = context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+    private companion object {
+        const val LEGACY_FILE = "climb_car"
+        const val DEFAULT_NAME = "راننده بی‌نام"
+    }
+
+    private fun persist() {
+        SaveFiles.save(dir, data)
+    }
 
     var bestDistance: Float
-        get() = prefs.getFloat(KEY_BEST, 0f)
+        get() = data.bestDistance
         set(value) {
-            if (value > bestDistance) {
-                prefs.edit().putFloat(KEY_BEST, value).apply()
+            if (value > data.bestDistance) {
+                data.bestDistance = value
+                persist()
             }
         }
 
     var coins: Int
-        get() = prefs.getInt(KEY_COINS, 0)
+        get() = data.coins
         set(value) {
-            prefs.edit().putInt(KEY_COINS, max(0, value)).apply()
+            data.coins = max(0, value)
+            persist()
         }
 
     var soundEnabled: Boolean
-        get() = prefs.getBoolean(KEY_SOUND, true)
+        get() = data.soundEnabled
         set(value) {
-            prefs.edit().putBoolean(KEY_SOUND, value).apply()
+            data.soundEnabled = value
+            persist()
         }
 
     var hapticsEnabled: Boolean
-        get() = prefs.getBoolean(KEY_HAPTICS, true)
+        get() = data.hapticsEnabled
         set(value) {
-            prefs.edit().putBoolean(KEY_HAPTICS, value).apply()
+            data.hapticsEnabled = value
+            persist()
         }
 
     /** -1 means "pick automatically on first launch". */
     var qualityId: Int
-        get() = prefs.getInt(KEY_QUALITY, -1)
+        get() = data.qualityId
         set(value) {
-            prefs.edit().putInt(KEY_QUALITY, value).apply()
+            data.qualityId = value
+            persist()
         }
 
     /** 0 soft, 1 normal, 2 sharp. */
     var sensitivityIndex: Int
-        get() = prefs.getInt(KEY_SENSITIVITY, 1).coerceIn(0, 2)
+        get() = data.sensitivityIndex.coerceIn(0, 2)
         set(value) {
-            prefs.edit().putInt(KEY_SENSITIVITY, value.coerceIn(0, 2)).apply()
+            data.sensitivityIndex = value.coerceIn(0, 2)
+            persist()
+        }
+
+    /** "fa" (default, Persian-first) or "en" (full English). */
+    var locale: String
+        get() = data.locale
+        set(value) {
+            data.locale = if (value == "en") "en" else "fa"
+            persist()
         }
 
     var driverName: String
-        get() = prefs.getString(KEY_DRIVER, null)?.takeIf { it.isNotBlank() } ?: "راننده بی‌نام"
+        get() = data.driverName.takeIf { it.isNotBlank() } ?: DEFAULT_NAME
         set(value) {
-            val clean = value.trim().take(18).ifBlank { "راننده بی‌نام" }
-            prefs.edit().putString(KEY_DRIVER, clean).apply()
+            data.driverName = value.trim().take(18).ifBlank { DEFAULT_NAME }
+            persist()
         }
 
     var selectedBiome: Biome
-        get() {
-            val id = prefs.getString(KEY_BIOME, null)
-            return Biome.values().firstOrNull { it.id == id } ?: Biome.MEADOW
-        }
+        get() = Biome.values().firstOrNull { it.id == data.selectedBiome } ?: Biome.MEADOW
         set(value) {
-            prefs.edit().putString(KEY_BIOME, value.id).apply()
+            data.selectedBiome = value.id
+            persist()
         }
 
     var selectedCar: CarProfile
         get() {
-            val id = prefs.getString(KEY_CAR, null)
-            val profile = CarProfile.byId(id)
+            val profile = CarProfile.byId(data.selectedCar)
             return if (isCarOwned(profile.id)) profile else CarProfile.CORAL
         }
         set(value) {
-            prefs.edit().putString(KEY_CAR, value.id).apply()
+            data.selectedCar = value.id
+            persist()
         }
 
     fun ownedCarIds(): Set<String> {
-        val stored = prefs.getStringSet(KEY_OWNED, null) ?: emptySet()
-        return if (stored.contains(CarProfile.CORAL.id)) {
-            stored.toSet()
-        } else {
-            stored + CarProfile.CORAL.id
-        }
+        val result = data.ownedCars.toMutableSet()
+        result.add(CarProfile.CORAL.id)
+        return result
     }
 
-    fun isCarOwned(id: String): Boolean = id == CarProfile.CORAL.id || ownedCarIds().contains(id)
+    fun isCarOwned(id: String): Boolean = id == CarProfile.CORAL.id || data.ownedCars.contains(id)
 
     fun addCoins(amount: Int) {
         if (amount <= 0) return
-        val total = totalCoinsEarned + amount
-        prefs.edit()
-            .putInt(KEY_COINS, coins + amount)
-            .putInt(KEY_TOTAL_COINS, total)
-            .apply()
+        data.totalCoinsEarned += amount
+        data.coins += amount
+        persist()
     }
 
     /** Returns true when the car was bought (and coins were deducted). */
     fun purchase(profile: CarProfile): Boolean {
         if (isCarOwned(profile.id)) return true
-        val current = coins
-        if (current < profile.price) return false
-        val updated = ownedCarIds() + profile.id
-        prefs.edit()
-            .putInt(KEY_COINS, current - profile.price)
-            .putStringSet(KEY_OWNED, updated)
-            .apply()
+        if (data.coins < profile.price) return false
+        data.coins -= profile.price
+        data.ownedCars.add(profile.id)
+        persist()
         return true
     }
 
-    fun isBiomeUnlocked(biome: Biome): Boolean = bestDistance >= biome.unlockDistance
+    fun isBiomeUnlocked(biome: Biome): Boolean = data.bestDistance >= biome.unlockDistance
 
     var tutorialSeen: Boolean
-        get() = prefs.getBoolean(KEY_TUTORIAL, false)
+        get() = data.tutorialSeen
         set(value) {
-            prefs.edit().putBoolean(KEY_TUTORIAL, value).apply()
+            data.tutorialSeen = value
+            persist()
         }
 
     var runsPlayed: Int
-        get() = prefs.getInt(KEY_RUNS, 0)
+        get() = data.runsPlayed
         private set(value) {
-            prefs.edit().putInt(KEY_RUNS, value).apply()
+            data.runsPlayed = value
+            persist()
         }
 
     fun recordRun() {
-        runsPlayed = runsPlayed + 1
+        runsPlayed = data.runsPlayed + 1
     }
 
     var totalDistance: Float
-        get() = prefs.getFloat(KEY_TOTAL_DISTANCE, 0f)
+        get() = data.totalDistance
         private set(value) {
-            prefs.edit().putFloat(KEY_TOTAL_DISTANCE, value).apply()
+            data.totalDistance = value
+            persist()
         }
 
     var totalCoinsEarned: Int
-        get() = prefs.getInt(KEY_TOTAL_COINS, 0)
+        get() = data.totalCoinsEarned
         private set(value) {
-            prefs.edit().putInt(KEY_TOTAL_COINS, value).apply()
+            data.totalCoinsEarned = value
+            persist()
         }
 
     var totalAirTime: Float
-        get() = prefs.getFloat(KEY_TOTAL_AIR, 0f)
+        get() = data.totalAirTime
         private set(value) {
-            prefs.edit().putFloat(KEY_TOTAL_AIR, value).apply()
+            data.totalAirTime = value
+            persist()
         }
 
     var totalJumps: Int
-        get() = prefs.getInt(KEY_TOTAL_JUMPS, 0)
+        get() = data.totalJumps
         private set(value) {
-            prefs.edit().putInt(KEY_TOTAL_JUMPS, value).apply()
+            data.totalJumps = value
+            persist()
         }
 
     var totalFlips: Int
-        get() = prefs.getInt(KEY_TOTAL_FLIPS, 0)
+        get() = data.totalFlips
         private set(value) {
-            prefs.edit().putInt(KEY_TOTAL_FLIPS, value).apply()
+            data.totalFlips = value
+            persist()
         }
 
     var totalCrashes: Int
-        get() = prefs.getInt(KEY_TOTAL_CRASHES, 0)
+        get() = data.totalCrashes
         private set(value) {
-            prefs.edit().putInt(KEY_TOTAL_CRASHES, value).apply()
+            data.totalCrashes = value
+            persist()
         }
 
     var topSpeedRecord: Float
-        get() = prefs.getFloat(KEY_TOP_SPEED, 0f)
+        get() = data.topSpeedRecord
         private set(value) {
-            prefs.edit().putFloat(KEY_TOP_SPEED, value).apply()
+            data.topSpeedRecord = value
+            persist()
         }
 
-    fun completedGoalIds(): Set<String> =
-        prefs.getStringSet(KEY_GOALS, null)?.toSet() ?: emptySet()
+    fun completedGoalIds(): Set<String> = data.goals.toSet()
 
-    fun isGoalCompleted(biome: Biome): Boolean = completedGoalIds().contains(biome.id)
+    fun isGoalCompleted(biome: Biome): Boolean = data.goals.contains(biome.id)
 
     /** Marks the biome goal as completed; the reward itself is handled by the run. */
     fun markGoalCompleted(biome: Biome) {
-        if (isGoalCompleted(biome)) return
-        prefs.edit().putStringSet(KEY_GOALS, completedGoalIds() + biome.id).apply()
+        if (data.goals.contains(biome.id)) return
+        data.goals.add(biome.id)
+        persist()
     }
 
     fun recordBest(distance: Float) {
@@ -233,58 +241,54 @@ class ProgressStore(context: Context) {
         topSpeedKmh: Float,
         crashed: Boolean
     ) {
-        prefs.edit()
-            .putFloat(KEY_TOTAL_DISTANCE, totalDistance + max(0f, distance))
-            .putFloat(KEY_TOTAL_AIR, totalAirTime + max(0f, airTime))
-            .putInt(KEY_TOTAL_JUMPS, totalJumps + max(0, jumps))
-            .putInt(KEY_TOTAL_FLIPS, totalFlips + max(0, flips))
-            .putInt(KEY_TOTAL_CRASHES, totalCrashes + if (crashed) 1 else 0)
-            .putFloat(KEY_TOP_SPEED, max(topSpeedRecord, topSpeedKmh))
-            .apply()
+        data.totalDistance += max(0f, distance)
+        data.totalAirTime += max(0f, airTime)
+        data.totalJumps += max(0, jumps)
+        data.totalFlips += max(0, flips)
+        data.totalCrashes += if (crashed) 1 else 0
+        data.topSpeedRecord = max(data.topSpeedRecord, topSpeedKmh)
+        persist()
     }
 
     fun playerStats(): PlayerStats = PlayerStats(
-        best = bestDistance,
-        runs = runsPlayed,
-        coinsEarned = totalCoinsEarned,
-        totalDistance = totalDistance,
-        totalAirTime = totalAirTime,
-        totalJumps = totalJumps,
-        totalFlips = totalFlips,
+        best = data.bestDistance,
+        runs = data.runsPlayed,
+        coinsEarned = data.totalCoinsEarned,
+        totalDistance = data.totalDistance,
+        totalAirTime = data.totalAirTime,
+        totalJumps = data.totalJumps,
+        totalFlips = data.totalFlips,
         carsOwned = ownedCarIds().size,
-        goalsCompleted = completedGoalIds().size,
-        topSpeedKmh = topSpeedRecord
+        goalsCompleted = data.goals.size,
+        topSpeedKmh = data.topSpeedRecord
     )
 
-    fun claimedAchievementIds(): Set<String> =
-        prefs.getStringSet(KEY_ACHIEVEMENTS, null)?.toSet() ?: emptySet()
+    fun claimedAchievementIds(): Set<String> = data.achievements.toSet()
 
     /**
-     * Grants every newly earned badge once.  Returns the badges so the caller can
+     * Grants every newly earned badge once. Returns the badges so the caller can
      * show one short banner instead of a modal wall of popups.
      */
     fun claimAchievements(): List<AchievementDef> {
         val stats = playerStats()
-        val claimed = claimedAchievementIds()
+        val claimed = data.achievements
         val newly = Achievements.ALL.filter { !claimed.contains(it.id) && Achievements.isUnlocked(it, stats) }
         if (newly.isEmpty()) return emptyList()
         val reward = newly.sumOf { it.reward }
-        prefs.edit()
-            .putStringSet(KEY_ACHIEVEMENTS, claimed + newly.map { it.id })
-            .putInt(KEY_COINS, coins + reward)
-            .putInt(KEY_TOTAL_COINS, totalCoinsEarned + reward)
-            .apply()
+        for (badge in newly) claimed.add(badge.id)
+        data.coins += reward
+        data.totalCoinsEarned += reward
+        persist()
         return newly
     }
 
     fun dailySnapshot(day: Long = Daily.todayEpochDay()): DailySnapshot {
-        val storedDay = prefs.getLong(KEY_DAILY_DAY, Long.MIN_VALUE)
         val challenge = Daily.of(day)
-        return if (storedDay == day) {
+        return if (data.dailyDay == day) {
             DailySnapshot(
                 challenge = challenge,
-                best = prefs.getFloat(KEY_DAILY_BEST, 0f),
-                claimed = prefs.getBoolean(KEY_DAILY_CLAIMED, false)
+                best = data.dailyBest,
+                claimed = data.dailyClaimed
             )
         } else {
             DailySnapshot(challenge = challenge, best = 0f, claimed = false)
@@ -292,7 +296,7 @@ class ProgressStore(context: Context) {
     }
 
     /**
-     * Records the current run against today's challenge.  Returns the challenge when
+     * Records the current run against today's challenge. Returns the challenge when
      * this run just completed it (and the reward was paid), otherwise null.
      */
     fun recordDailyRun(
@@ -302,30 +306,26 @@ class ProgressStore(context: Context) {
         airTime: Float,
         topSpeedKmh: Float
     ): DailyChallenge? {
-        val storedDay = prefs.getLong(KEY_DAILY_DAY, Long.MIN_VALUE)
-        if (storedDay != day) {
-            prefs.edit()
-                .putLong(KEY_DAILY_DAY, day)
-                .putFloat(KEY_DAILY_BEST, 0f)
-                .putBoolean(KEY_DAILY_CLAIMED, false)
-                .apply()
+        if (data.dailyDay != day) {
+            data.dailyDay = day
+            data.dailyBest = 0f
+            data.dailyClaimed = false
         }
         val challenge = Daily.of(day)
         val value = challenge.progressOf(distance, runCoins, airTime, topSpeedKmh)
-        val best = max(prefs.getFloat(KEY_DAILY_BEST, 0f), value)
-        val alreadyClaimed = prefs.getBoolean(KEY_DAILY_CLAIMED, false)
-        if (best > prefs.getFloat(KEY_DAILY_BEST, 0f)) {
-            prefs.edit().putFloat(KEY_DAILY_BEST, best).apply()
-        }
+        val previousBest = data.dailyBest
+        val best = max(previousBest, value)
+        val alreadyClaimed = data.dailyClaimed
+        data.dailyBest = best
+        var rewardClaimed: DailyChallenge? = null
         if (!alreadyClaimed && best >= challenge.target) {
-            prefs.edit()
-                .putBoolean(KEY_DAILY_CLAIMED, true)
-                .putInt(KEY_COINS, coins + challenge.reward)
-                .putInt(KEY_TOTAL_COINS, totalCoinsEarned + challenge.reward)
-                .apply()
-            return challenge
+            data.dailyClaimed = true
+            data.coins += challenge.reward
+            data.totalCoinsEarned += challenge.reward
+            rewardClaimed = challenge
         }
-        return null
+        persist()
+        return rewardClaimed
     }
 
     /**
@@ -334,28 +334,40 @@ class ProgressStore(context: Context) {
      */
     fun clearProgress() {
         val name = driverName
-        prefs.edit()
-            .remove(KEY_BEST)
-            .remove(KEY_COINS)
-            .remove(KEY_BIOME)
-            .remove(KEY_CAR)
-            .remove(KEY_OWNED)
-            .remove(KEY_GOALS)
-            .remove(KEY_TUTORIAL)
-            .remove(KEY_RUNS)
-            .remove(KEY_TOTAL_DISTANCE)
-            .remove(KEY_TOTAL_COINS)
-            .remove(KEY_TOTAL_AIR)
-            .remove(KEY_TOTAL_JUMPS)
-            .remove(KEY_TOTAL_FLIPS)
-            .remove(KEY_TOTAL_CRASHES)
-            .remove(KEY_TOP_SPEED)
-            .remove(KEY_ACHIEVEMENTS)
-            .remove(KEY_DAILY_DAY)
-            .remove(KEY_DAILY_BEST)
-            .remove(KEY_DAILY_CLAIMED)
-            .putString(KEY_DRIVER, name)
-            .apply()
+        val fresh = SaveData(
+            driverName = name,
+            soundEnabled = data.soundEnabled,
+            hapticsEnabled = data.hapticsEnabled,
+            qualityId = data.qualityId,
+            sensitivityIndex = data.sensitivityIndex,
+            locale = data.locale
+        )
+        data.bestDistance = fresh.bestDistance
+        data.coins = fresh.coins
+        data.ownedCars = fresh.ownedCars
+        data.selectedCar = fresh.selectedCar
+        data.selectedBiome = fresh.selectedBiome
+        data.driverName = fresh.driverName
+        data.soundEnabled = fresh.soundEnabled
+        data.hapticsEnabled = fresh.hapticsEnabled
+        data.qualityId = fresh.qualityId
+        data.sensitivityIndex = fresh.sensitivityIndex
+        data.tutorialSeen = fresh.tutorialSeen
+        data.runsPlayed = fresh.runsPlayed
+        data.totalDistance = fresh.totalDistance
+        data.totalCoinsEarned = fresh.totalCoinsEarned
+        data.totalAirTime = fresh.totalAirTime
+        data.totalJumps = fresh.totalJumps
+        data.totalFlips = fresh.totalFlips
+        data.totalCrashes = fresh.totalCrashes
+        data.topSpeedRecord = fresh.topSpeedRecord
+        data.achievements = fresh.achievements
+        data.goals = fresh.goals
+        data.dailyDay = fresh.dailyDay
+        data.dailyBest = fresh.dailyBest
+        data.dailyClaimed = fresh.dailyClaimed
+        data.locale = fresh.locale
+        persist()
     }
 
     /** Used by tests and the name dialog to keep a sensible fallback. */

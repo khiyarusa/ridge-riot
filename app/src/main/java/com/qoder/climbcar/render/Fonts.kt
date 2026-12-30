@@ -4,12 +4,9 @@ import android.content.Context
 import android.graphics.Typeface
 
 /**
- * Bundled Vazirmatn faces.  Android's default Arabic fallback is a bookish Naskh
- * face; Vazirmatn is a modern UI typeface with matching Latin glyphs, which keeps
- * Persian labels, Latin units and numbers visually consistent on every OEM ROM.
- *
- * Loading is deliberately defensive: if an OEM rejects the asset, the renderers
- * fall back to the platform sans-serif family instead of crashing.
+ * Bundled Vazirmatn faces, subset to Persian + Latin UI glyphs.
+ * Only two weights ship (Regular and Bold) to keep the font budget under 260 KB;
+ * [medium] and [black] map onto those two faces so renderers keep a stable API.
  */
 object Fonts {
 
@@ -24,9 +21,9 @@ object Fonts {
 
     fun load(context: Context) {
         body = asset(context, "fonts/Vazirmatn-Regular.ttf", body)
-        medium = asset(context, "fonts/Vazirmatn-Medium.ttf", medium)
+        medium = body
         bold = asset(context, "fonts/Vazirmatn-Bold.ttf", bold)
-        black = asset(context, "fonts/Vazirmatn-Black.ttf", black)
+        black = bold
     }
 
     private fun asset(context: Context, path: String, fallback: Typeface): Typeface =

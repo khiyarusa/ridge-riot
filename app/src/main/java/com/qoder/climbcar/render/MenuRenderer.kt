@@ -9,6 +9,7 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import com.qoder.climbcar.game.AchievementState
+import com.qoder.climbcar.i18n.Loc
 import com.qoder.climbcar.game.Biome
 import com.qoder.climbcar.game.Car
 import com.qoder.climbcar.game.CarProfile
@@ -51,7 +52,8 @@ class MenuData(
     val sensitivityIndex: Int,
     val guidePage: Int,
     val message: String?,
-    val messageLife: Float
+    val messageLife: Float,
+    val english: Boolean = false
 )
 
 /**
@@ -243,7 +245,10 @@ class MenuRenderer {
         textBold.color = Color.WHITE
         textBold.textAlign = Paint.Align.LEFT
         textBold.textSize = best.height() * 0.36f
-        val bestText = Fa.number(data.best.toInt()) + " متر"
+        val bestText = Loc.pick(
+            Fa.number(data.best.toInt()) + " متر",
+            Fa.number(data.best.toInt()) + " m"
+        )
         fitText(textBold, Fa.text(bestText), best.width() - best.height() * 0.82f, best.height() * 0.36f, best.height() * 0.24f)
         canvas.drawText(Fa.text(bestText), best.left + best.height() * 0.66f, best.centerY() + best.height() * 0.13f, textBold)
 
@@ -648,9 +653,16 @@ class MenuRenderer {
         canvas.drawText(Fa.text("رتبه: $rank"), nameRight, r.top + r.height() * 0.52f, textMedium)
 
         val chips = arrayOf(
-            "${Fa.number(data.stats.runs)} دور" to "دور",
-            "${Fa.number(data.best.toInt())} متر" to "رکورد",
-            "${Fa.number(data.achievements.count { it.unlocked })}/${Fa.number(data.achievements.size)}" to "نشان"
+            Loc.pick(
+                "${Fa.number(data.stats.runs)} دور",
+                "${Fa.number(data.stats.runs)} runs"
+            ) to Loc.pick("دور", "Runs"),
+            Loc.pick(
+                "${Fa.number(data.best.toInt())} متر",
+                "${Fa.number(data.best.toInt())} m"
+            ) to Loc.pick("رکورد", "Best"),
+            "${Fa.number(data.achievements.count { it.unlocked })}/${Fa.number(data.achievements.size)}" to
+                Loc.pick("نشان", "Badges")
         )
         val leftEdge = r.left + r.width() * 0.020f
         val rightEdge = avatarCx - avatarR - r.width() * 0.020f
@@ -693,7 +705,7 @@ class MenuRenderer {
             text.textSize = r.height() * 0.060f
             text.color = 0x77CFE4F1.toInt()
             canvas.drawText(
-                Fa.text("تا ${nextRank.first}"),
+                Fa.text(Loc.pick("تا ${Loc.translate(nextRank.first)}", "Next: ${Loc.translate(nextRank.first)}")),
                 leftEdge,
                 r.top + r.height() * 0.975f,
                 text
@@ -798,15 +810,24 @@ class MenuRenderer {
         if (unlocked) {
             text.color = if (selected) GOLD else if (goalCompleted) MINT else 0x99CFE4F1.toInt()
             val status = when {
-                selected -> "انتخاب شده • هدف ${Fa.number(biome.goalDistance.toInt())}م"
-                goalCompleted -> "هدف زده شد"
-                else -> "هدف: ${Fa.number(biome.goalDistance.toInt())} متر"
+                selected -> Loc.pick(
+                    "انتخاب شده • هدف ${Fa.number(biome.goalDistance.toInt())}م",
+                    "Selected • goal ${Fa.number(biome.goalDistance.toInt())} m"
+                )
+                goalCompleted -> Loc.pick("هدف زده شد", "Goal cleared")
+                else -> Loc.pick(
+                    "هدف: ${Fa.number(biome.goalDistance.toInt())} متر",
+                    "Goal: ${Fa.number(biome.goalDistance.toInt())} m"
+                )
             }
             fitFa(text, status, textRight - r.left - pad, text.textSize, r.height() * 0.11f)
             canvas.drawText(Fa.text(status), textRight, r.top + r.height() * 0.62f, text)
         } else {
             text.color = 0x99B9C6D2.toInt()
-            val locked = "قفل تا ${Fa.number(biome.unlockDistance.toInt())} متر"
+            val locked = Loc.pick(
+                "قفل تا ${Fa.number(biome.unlockDistance.toInt())} متر",
+                "Locked until ${Fa.number(biome.unlockDistance.toInt())} m"
+            )
             fitFa(text, locked, textRight - r.left - pad, text.textSize, r.height() * 0.11f)
             canvas.drawText(Fa.text(locked), textRight, r.top + r.height() * 0.62f, text)
         }
@@ -934,7 +955,12 @@ class MenuRenderer {
             else -> {
                 val affordable = coins >= profile.price
                 textBold.color = if (affordable) GOLD else 0x99CFE4F1.toInt()
-                val priceText = Fa.text("${Fa.number(profile.price)} سکه")
+                val priceText = Fa.text(
+                    Loc.pick(
+                        "${Fa.number(profile.price)} سکه",
+                        "${Fa.number(profile.price)} coins"
+                    )
+                )
                 fitText(textBold, priceText, rect.width() - priceHeight * 0.6f, priceHeight * 0.42f, priceHeight * 0.28f)
                 canvas.drawText(priceText, rect.centerX(), rect.centerY() + priceHeight * 0.15f, textBold)
             }
@@ -995,14 +1021,22 @@ class MenuRenderer {
         text.textAlign = Paint.Align.CENTER
         text.textSize = height * 0.021f
         text.color = 0x99CFE4F1.toInt()
-        val joined = "از ${Fa.number(data.stats.runs)} دور، ${Fa.number(data.stats.totalDistance.toInt())} متر جاده"
+        val joined = Loc.pick(
+            "از ${Fa.number(data.stats.runs)} دور، ${Fa.number(data.stats.totalDistance.toInt())} متر جاده",
+            "${Fa.number(data.stats.runs)} runs, ${Fa.number(data.stats.totalDistance.toInt())} m of road"
+        )
         fitFa(text, joined, driverCard.width() - height * 0.05f, text.textSize, height * 0.016f)
         canvas.drawText(Fa.text(joined), driverCard.centerX(), driverCard.top + height * 0.392f, text)
 
         text.textSize = height * 0.019f
         text.color = 0x66CFE4F1.toInt()
         canvas.drawText(
-            Fa.text("عضو باشگاه از ${Fa.number(data.stats.runs)} سفر"),
+            Fa.text(
+                Loc.pick(
+                    "عضو باشگاه از ${Fa.number(data.stats.runs)} سفر",
+                    "Club member for ${Fa.number(data.stats.runs)} trips"
+                )
+            ),
             driverCard.centerX(),
             driverCard.top + height * 0.425f,
             text
@@ -1015,14 +1049,23 @@ class MenuRenderer {
         val chipW = (gridWidth - gap) / 2f
         val chipH = height * 0.100f
         val stats = arrayOf(
-            "بهترین مسافت" to "${Fa.number(data.stats.best.toInt())} متر",
-            "کل مسافت" to "${Fa.number(data.stats.totalDistance.toInt())} متر",
-            "سکه کسب‌شده" to Fa.number(data.stats.coinsEarned),
-            "دورها" to Fa.number(data.stats.runs),
-            "پرش‌ها" to Fa.number(data.stats.totalJumps),
-            "چرخش‌ها" to Fa.number(data.stats.totalFlips),
-            "زمان پرواز" to "${Fa.decimal(data.stats.totalAirTime, 1)} ثانیه",
-            "سرعت رکورد" to "${Fa.number(data.stats.topSpeedKmh.toInt())} km/h"
+            Loc.pick("بهترین مسافت", "Best distance") to Loc.pick(
+                "${Fa.number(data.stats.best.toInt())} متر",
+                "${Fa.number(data.stats.best.toInt())} m"
+            ),
+            Loc.pick("کل مسافت", "Total distance") to Loc.pick(
+                "${Fa.number(data.stats.totalDistance.toInt())} متر",
+                "${Fa.number(data.stats.totalDistance.toInt())} m"
+            ),
+            Loc.pick("سکه کسب‌شده", "Coins earned") to Fa.number(data.stats.coinsEarned),
+            Loc.pick("دورها", "Runs") to Fa.number(data.stats.runs),
+            Loc.pick("پرش‌ها", "Jumps") to Fa.number(data.stats.totalJumps),
+            Loc.pick("چرخش‌ها", "Flips") to Fa.number(data.stats.totalFlips),
+            Loc.pick("زمان پرواز", "Air time") to Loc.pick(
+                "${Fa.decimal(data.stats.totalAirTime, 1)} ثانیه",
+                "${Fa.decimal(data.stats.totalAirTime, 1)} s"
+            ),
+            Loc.pick("سرعت رکورد", "Top speed") to "${Fa.number(data.stats.topSpeedKmh.toInt())} km/h"
         )
         val accents = intArrayOf(GOLD, 0xFF9BE7FF.toInt(), GOLD, 0xFFCFE4F1.toInt(), MINT, CORAL, MINT, 0xFF9BE7FF.toInt())
         for (i in stats.indices) {
@@ -1046,7 +1089,12 @@ class MenuRenderer {
         textBold.textSize = height * 0.026f
         textBold.color = CREAM
         canvas.drawText(
-            Fa.text("نشان‌ها: ${Fa.number(data.achievements.count { it.unlocked })} از ${Fa.number(data.achievements.size)}"),
+            Fa.text(
+                Loc.pick(
+                    "نشان‌ها: ${Fa.number(data.achievements.count { it.unlocked })} از ${Fa.number(data.achievements.size)}",
+                    "Badges: ${Fa.number(data.achievements.count { it.unlocked })} of ${Fa.number(data.achievements.size)}"
+                )
+            ),
             badgesCard.right - height * 0.020f,
             badgesCard.top + height * 0.045f,
             textBold
@@ -1079,7 +1127,12 @@ class MenuRenderer {
         text.textSize = height * 0.020f
         text.color = 0x99CFE4F1.toInt()
         canvas.drawText(
-            Fa.text("ماشین‌ها: ${Fa.number(data.stats.carsOwned)} از ${Fa.number(PROFILES.size)}  •  هدف‌ها: ${Fa.number(data.stats.goalsCompleted)} از ${Fa.number(BIOMES.size)}"),
+            Fa.text(
+                Loc.pick(
+                    "ماشین‌ها: ${Fa.number(data.stats.carsOwned)} از ${Fa.number(PROFILES.size)}  •  هدف‌ها: ${Fa.number(data.stats.goalsCompleted)} از ${Fa.number(BIOMES.size)}",
+                    "Cars: ${Fa.number(data.stats.carsOwned)} of ${Fa.number(PROFILES.size)}  •  Goals: ${Fa.number(data.stats.goalsCompleted)} of ${Fa.number(BIOMES.size)}"
+                )
+            ),
             badgesCard.right - height * 0.020f,
             badgesCard.bottom - height * 0.030f,
             text
@@ -1216,9 +1269,18 @@ class MenuRenderer {
         text.textSize = r.height() * 0.125f
         text.color = if (state.claimed) GOLD else if (state.unlocked) MINT else 0x77CFE4F1.toInt()
         val status = when {
-            state.claimed -> "گرفته شد • +${Fa.number(state.def.reward)}"
-            state.unlocked -> "آنلاک شد • +${Fa.number(state.def.reward)}"
-            else -> "${Fa.number(state.value.toInt())} از ${Fa.number(state.def.target.toInt())}"
+            state.claimed -> Loc.pick(
+                "گرفته شد • +${Fa.number(state.def.reward)}",
+                "Claimed • +${Fa.number(state.def.reward)}"
+            )
+            state.unlocked -> Loc.pick(
+                "آنلاک شد • +${Fa.number(state.def.reward)}",
+                "Unlocked • +${Fa.number(state.def.reward)}"
+            )
+            else -> Loc.pick(
+                "${Fa.number(state.value.toInt())} از ${Fa.number(state.def.target.toInt())}",
+                "${Fa.number(state.value.toInt())} of ${Fa.number(state.def.target.toInt())}"
+            )
         }
         canvas.drawText(Fa.text(status), barRight, r.bottom - r.height() * 0.11f, text)
         if (state.unlocked && !state.claimed) {
@@ -1259,6 +1321,15 @@ class MenuRenderer {
 
         drawToggleRow(canvas, layout.soundToggle, "افکت صوتی", "موتور، برخورد، سکه و رابط", data.soundEnabled, GOLD, height)
         drawToggleRow(canvas, layout.hapticsToggle, "لرزش", "بازخورد لمسی ماشین", data.hapticsEnabled, 0xFF9BE7FF.toInt(), height)
+        drawToggleRow(
+            canvas,
+            layout.languageToggle,
+            Loc.pick("زبان", "Language"),
+            Loc.pick("فارسی ↔ انگلیسی", "Persian ↔ English"),
+            data.english,
+            0xFFFFD180.toInt(),
+            height
+        )
 
         text.textAlign = Paint.Align.RIGHT
         text.textSize = height * 0.021f
@@ -1328,7 +1399,10 @@ class MenuRenderer {
             canvas,
             autoChip,
             "خودکار",
-            "بر اساس سخت‌افزار • الان ${data.quality.label}",
+            Loc.pick(
+                "بر اساس سخت‌افزار • الان ${Loc.translate(data.quality.label)}",
+                "Based on hardware • now ${Loc.translate(data.quality.label)}"
+            ),
             data.qualityAuto,
             height
         )
@@ -1555,7 +1629,12 @@ class MenuRenderer {
         text.textSize = height * 0.020f
         text.color = 0x77CFE4F1.toInt()
         canvas.drawText(
-            Fa.text("صفحه ${Fa.number(data.guidePage + 1)} از ${Fa.number(guidePages.size)}"),
+            Fa.text(
+                Loc.pick(
+                    "صفحه ${Fa.number(data.guidePage + 1)} از ${Fa.number(guidePages.size)}",
+                    "Page ${Fa.number(data.guidePage + 1)} of ${Fa.number(guidePages.size)}"
+                )
+            ),
             layout.start.centerX(),
             layout.guideNext.top - height * 0.018f,
             text
@@ -1856,14 +1935,19 @@ class MenuRenderer {
             text.textAlign = Paint.Align.CENTER
             text.textSize = height * 0.021f
             text.color = withAlpha(GOLD, (fade * 190f).toInt())
-            canvas.drawText(Fa.text("نکته: ${TIPS[index]}"), width / 2f, startTop - height * 0.028f, text)
+            canvas.drawText(
+                Fa.text(Loc.pick("نکته: ${TIPS[index]}", "Tip: ${Loc.translate(TIPS[index])}")),
+                width / 2f,
+                startTop - height * 0.028f,
+                text
+            )
         }
 
         text.textAlign = Paint.Align.RIGHT
         text.textSize = height * 0.017f
         text.color = 0x44FFFFFF
         canvas.drawText(
-            Fa.text("RIDGE RIOT • نسخه ۵٫۰"),
+            Fa.text("RIDGE RIOT • نسخه ۱۲٫۰"),
             width - height * 0.032f,
             height - height * 0.012f,
             text

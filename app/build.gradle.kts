@@ -11,13 +11,17 @@ android {
         applicationId = "com.qoder.climbcar"
         minSdk = 21
         targetSdk = 34
-        versionCode = 6
-        versionName = "5.0"
+        versionCode = 12
+        versionName = "12.0.0-rebuild"
+        resourceConfigurations += listOf("fa", "en")
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
+            // Upgrade-in-place debug-signed release: installable without external keys.
+            signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
