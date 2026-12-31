@@ -14,8 +14,11 @@ import com.qoder.climbcar.game.Biome
 import com.qoder.climbcar.game.Car
 import com.qoder.climbcar.game.CarProfile
 import com.qoder.climbcar.game.DailySnapshot
+import com.qoder.climbcar.game.GameWorld
 import com.qoder.climbcar.game.PlayerStats
 import com.qoder.climbcar.game.Terrain
+import com.qoder.climbcar.game.Tuning
+import com.qoder.climbcar.game.UpgradePart
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.cos
@@ -53,7 +56,8 @@ class MenuData(
     val guidePage: Int,
     val message: String?,
     val messageLife: Float,
-    val english: Boolean = false
+    val english: Boolean = false,
+    val tuning: Tuning = Tuning()
 )
 
 /**
@@ -129,6 +133,7 @@ class MenuRenderer {
     private val starPath = Path()
 
     private val backdrop = Backdrop()
+    private val liveRenderer = GameRenderer()
     private val foreground = Foreground()
     private val carArtist = CarArtist()
     private val previewTerrain = Terrain()
@@ -145,6 +150,7 @@ class MenuRenderer {
     private var lastTab = MenuTab.HOME
     private var lastTime = 0f
     private var transitionStart = -100f
+    private var hasDrawn = false
 
     private var wordShader: LinearGradient? = null
     private var wordWidth = -1f
@@ -155,25 +161,50 @@ class MenuRenderer {
     private var startKeyWidth = -1f
     private var startKeyHeight = -1f
 
-    fun draw(canvas: Canvas, data: MenuData, width: Float, height: Float, time: Float) {
+    fun draw(
+        canvas: Canvas,
+        data: MenuData,
+        width: Float,
+        height: Float,
+        time: Float,
+        liveWorld: GameWorld? = null
+    ) {
         ensureFonts()
-        backdrop.drawSky(
-            canvas, data.biome, width, height, time, 0f,
-            data.quality.backdropLayers, data.quality.detailScale
-        )
-        backdrop.drawColorGrade(canvas, data.biome, width, height, data.quality.gradeStrength * 0.55f)
-        backdrop.drawWeather(canvas, data.biome, width, height, time, data.quality.weatherScale)
-        foreground.draw(
-            canvas, data.biome, width, height, time, time * 8f,
-            data.quality.detailScale * 0.85f
-        )
+        if (liveWorld != null) {
+            // The title screen is literally the game running behind the UI.
+            liveRenderer.drawAttract(canvas, liveWorld, width, height, 0.62f, data.quality)
+            val scrim = LinearGradient(
+                0f, 0f, 0f, height,
+                intArrayOf(0x66071018, 0x22071018, 0x77071018),
+                floatArrayOf(0f, 0.48f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            fill.shader = scrim
+            canvas.drawRect(0f, 0f, width, height, fill)
+            fill.shader = null
+        } else {
+            backdrop.drawSky(
+                canvas, data.biome, width, height, time, 0f,
+                data.quality.backdropLayers, data.quality.detailScale
+            )
+            backdrop.drawColorGrade(canvas, data.biome, width, height, data.quality.gradeStrength * 0.55f)
+            backdrop.drawWeather(canvas, data.biome, width, height, time, data.quality.weatherScale)
+            foreground.draw(
+                canvas, data.biome, width, height, time, time * 8f,
+                data.quality.detailScale * 0.85f
+            )
+        }
         drawAmbient(canvas, data, width, height, time)
 
         val layout = menuLayout(width, height)
         drawHeader(canvas, data, layout, width, height)
         drawTabs(canvas, data, layout, height, time)
 
-        if (data.tab != lastTab || time < lastTime) {
+        if (!hasDrawn) {
+            hasDrawn = true
+            lastTab = data.tab
+            transitionStart = -100f
+        } else if (data.tab != lastTab || time < lastTime) {
             lastTab = data.tab
             transitionStart = time
         }
@@ -193,11 +224,11 @@ class MenuRenderer {
 
         when (data.tab) {
             MenuTab.HOME -> drawHome(canvas, data, layout, height, time)
-            MenuTab.GARAGE -> drawGarage(canvas, data, layout, height, time)
-            MenuTab.PROFILE -> drawProfile(canvas, data, layout, height)
-            MenuTab.ACHIEVEMENTS -> drawAchievements(canvas, data, layout, height, time)
-            MenuTab.SETTINGS -> drawSettings(canvas, data, layout, height)
-            MenuTab.GUIDE -> drawGuide(canvas, data, layout, height, time)
+            MenuTab.GARAGE -> drawGarage(canvas, data, layout, width, height, time)
+            MenuTab.PROFILE -> drawProfile(canvas, data, layout, width, height)
+            MenuTab.ACHIEVEMENTS -> drawAchievements(canvas, data, layout, width, height, time)
+            MenuTab.SETTINGS -> drawSettings(canvas, data, layout, width, height)
+            MenuTab.GUIDE -> drawGuide(canvas, data, layout, width, height, time)
         }
 
         if (layer >= 0) canvas.restoreToCount(layer)
@@ -273,10 +304,10 @@ class MenuRenderer {
 
         drawSoundButton(canvas, layout.sound, data.soundEnabled, height)
 
-        val right = width - height * 0.032f
+        val right = layout.sound.left - height * 0.018f
         if (wordShader == null || wordWidth != width || wordHeight != height) {
             wordShader = LinearGradient(
-                right, 0f, right - height * 0.62f, 0f,
+                right, 0f, right - height * 0.58f, 0f,
                 intArrayOf(GOLD, CREAM, 0xFFEAF9FF.toInt()),
                 floatArrayOf(0f, 0.55f, 1f),
                 Shader.TileMode.CLAMP
@@ -286,14 +317,14 @@ class MenuRenderer {
         }
         textBlack.shader = wordShader
         textBlack.textAlign = Paint.Align.RIGHT
-        textBlack.textSize = height * 0.058f
-        canvas.drawText("RIDGE RIOT", right, height * 0.092f, textBlack)
+        textBlack.textSize = height * 0.050f
+        canvas.drawText("RIDGE RIOT", right, layout.sound.centerY() - height * 0.004f, textBlack)
         textBlack.shader = null
 
         text.textAlign = Paint.Align.RIGHT
-        text.textSize = height * 0.0225f
+        text.textSize = height * 0.019f
         text.color = 0xCCCFE9F6.toInt()
-        canvas.drawText(Fa.text("کوه رو بزن، غرورت رو ببر"), right, height * 0.128f, text)
+        canvas.drawText(Fa.text("کوه رو بزن، غرورت رو ببر"), right, layout.sound.centerY() + height * 0.024f, text)
     }
 
     private fun drawPill(canvas: Canvas, r: RectF, height: Float) {
@@ -354,50 +385,46 @@ class MenuRenderer {
     ) {
         val first = layout.tabs.first()
         val last = layout.tabs.last()
-        rect.set(first.left - height * 0.010f, first.top - height * 0.012f, first.right + height * 0.010f, last.bottom + height * 0.012f)
-        fill.color = 0x40071018
-        canvas.drawRoundRect(rect, height * 0.020f, height * 0.020f, fill)
-        stroke.strokeWidth = max(1.5f, height * 0.0018f)
-        stroke.color = 0x22FFFFFF
-        canvas.drawRoundRect(rect, height * 0.020f, height * 0.020f, stroke)
+        rect.set(first.left - height * 0.012f, first.top - height * 0.010f, last.right + height * 0.012f, last.bottom + height * 0.010f)
+        fill.color = 0x99071018.toInt()
+        canvas.drawRoundRect(rect, height * 0.030f, height * 0.030f, fill)
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeWidth = max(1.5f, height * 0.002f)
+        stroke.color = 0x2AFFFFFF
+        canvas.drawRoundRect(rect, height * 0.030f, height * 0.030f, stroke)
 
+        val selectedRect = layout.tabs[data.tab.ordinal]
         for (i in layout.tabs.indices) {
             val r = layout.tabs[i]
             val tab = MenuTab.values()[i]
             val selected = tab == data.tab
             if (selected) {
-                fill.color = 0xCC1B2A36.toInt()
-                canvas.drawRoundRect(r, height * 0.016f, height * 0.016f, fill)
                 fill.shader = LinearGradient(
-                    r.left, 0f, r.right, 0f,
-                    intArrayOf(0x00FFC857, 0x33FFC857, 0xCCFFC857.toInt()),
-                    floatArrayOf(0f, 0.5f, 1f),
+                    r.left, r.top, r.left, r.bottom,
+                    intArrayOf(0x33FFC857, 0x1AFFC857, 0x0AFFC857),
+                    floatArrayOf(0f, 0.55f, 1f),
                     Shader.TileMode.CLAMP
                 )
-                rect.set(r.right - height * 0.007f, r.top + height * 0.014f, r.right, r.bottom - height * 0.014f)
-                canvas.drawRoundRect(rect, height * 0.004f, height * 0.004f, fill)
+                canvas.drawRoundRect(r, height * 0.020f, height * 0.020f, fill)
                 fill.shader = null
-                stroke.strokeWidth = max(1.5f, height * 0.0018f)
-                stroke.color = 0x55FFC857
-                canvas.drawRoundRect(r, height * 0.016f, height * 0.016f, stroke)
-            } else if (r.contains(r.centerX(), r.centerY())) {
-                fill.color = 0x0EFFFFFF
-                canvas.drawRoundRect(r, height * 0.016f, height * 0.016f, fill)
+                stroke.strokeWidth = max(1.5f, height * 0.0022f)
+                stroke.color = Color.argb((170 + 60 * (0.5f + 0.5f * sin(time * 4f))).toInt(), 255, 200, 87)
+                canvas.drawRoundRect(r, height * 0.020f, height * 0.020f, stroke)
             }
 
             val accent = if (selected) GOLD else 0x99CFE4F1.toInt()
-            drawTabIcon(canvas, tab, r.centerX(), r.top + r.height() * 0.35f, height * 0.030f, accent, height)
+            drawTabIcon(canvas, tab, r.centerX(), r.top + r.height() * 0.38f, height * 0.026f, accent, height)
             text.textAlign = Paint.Align.CENTER
-            text.textSize = height * 0.0195f
+            text.textSize = height * 0.019f
             text.color = if (selected) CREAM else 0x88CFE4F1.toInt()
-            canvas.drawText(Fa.text(tab.label), r.centerX(), r.top + r.height() * 0.82f, text)
+            fitFa(text, tab.label, r.width() - height * 0.010f, height * 0.019f, height * 0.014f)
+            canvas.drawText(Fa.text(tab.label), r.centerX(), r.top + r.height() * 0.83f, text)
         }
 
-        // Animated dot: makes the active tab readable at a glance.
-        val selectedRect = layout.tabs[data.tab.ordinal]
+        // Animated underline dot sits on the active tab.
         val pulse = 0.5f + 0.5f * sin(time * 6f)
         fill.color = Color.argb((150 + pulse * 105).toInt(), 255, 200, 87)
-        canvas.drawCircle(selectedRect.right - height * 0.018f, selectedRect.top + height * 0.020f, height * 0.0045f, fill)
+        canvas.drawCircle(selectedRect.centerX(), selectedRect.bottom - height * 0.010f, height * 0.0045f, fill)
     }
 
     private fun drawTabIcon(canvas: Canvas, tab: MenuTab, cx: Float, cy: Float, s: Float, color: Int, height: Float) {
@@ -487,14 +514,6 @@ class MenuRenderer {
         height: Float,
         time: Float
     ) {
-        val left = layout.tabs[0].right + height * 0.020f
-        val right = layout.biomeCards[0].left - height * 0.015f
-        val top = layout.tabs[0].top
-
-        drawDailyCard(canvas, data, RectF(left, top + height * 0.012f, right, top + height * 0.168f), height, time)
-        drawCarSpotlight(canvas, data, RectF(left, top + height * 0.182f, right, top + height * 0.438f), height, time)
-        drawHomeDriver(canvas, data, layout.homeProfile, height)
-
         for (i in BIOMES.indices) {
             drawBiomeCard(
                 canvas,
@@ -507,214 +526,181 @@ class MenuRenderer {
                 time = time
             )
         }
+
+        val contentRight = layout.biomeCards.last().right
+        val contentLeft = layout.biomeCards.first().left
+        val stripH = height * 0.074f
+        val stripTop = layout.biomeCards[0].bottom + height * 0.020f
+        val stripGap = height * 0.014f
+        val totalStrip = contentRight - contentLeft
+        val carW = min(totalStrip * 0.34f, height * 0.360f)
+        val dailyW = min(totalStrip - carW - stripGap, height * 0.620f)
+        drawDailyCard(
+            canvas, data,
+            RectF(contentRight - dailyW, stripTop, contentRight, stripTop + stripH),
+            height, time
+        )
+        drawCarSpotlight(
+            canvas, data,
+            RectF(contentLeft, stripTop, contentLeft + carW, stripTop + stripH),
+            height, time
+        )
+
+        drawHomeDriver(canvas, data, layout.homeProfile, height, time)
     }
 
     private fun drawDailyCard(canvas: Canvas, data: MenuData, r: RectF, height: Float, time: Float) {
         drawGlass(canvas, r, height * 0.022f, if (data.daily.done) MINT else GOLD, height)
-        val pad = r.height() * 0.15f
-        val iconCx = r.right - r.height() * 0.34f
+        val pad = r.height() * 0.16f
+        val iconR = r.height() * 0.28f
+        val iconCx = r.right - iconR - pad
         val iconCy = r.centerY()
-
-        // Target rings.
-        stroke.strokeWidth = max(2f, height * 0.0035f)
+        stroke.strokeWidth = max(2f, height * 0.003f)
         stroke.color = withAlpha(if (data.daily.done) MINT else GOLD, 0xCC)
-        val ringRadius = r.height() * 0.23f
-        canvas.drawCircle(iconCx, iconCy, ringRadius, stroke)
-        canvas.drawCircle(iconCx, iconCy, ringRadius * 0.62f, stroke)
+        canvas.drawCircle(iconCx, iconCy, iconR, stroke)
+        stroke.strokeWidth = max(2f, height * 0.004f)
+        canvas.drawArc(
+            RectF(iconCx - iconR, iconCy - iconR, iconCx + iconR, iconCy + iconR),
+            -90f, 360f * data.daily.progress.coerceIn(0f, 1f), false, stroke
+        )
         fill.color = if (data.daily.done) MINT else GOLD
-        canvas.drawCircle(iconCx, iconCy, ringRadius * 0.20f, fill)
+        canvas.drawCircle(iconCx, iconCy, iconR * 0.22f, fill)
         val spark = (time * 0.8f) % 1f
-        fill.color = withAlpha(if (data.daily.done) MINT else GOLD, (120 * (1f - spark)).toInt())
-        canvas.drawCircle(iconCx, iconCy, ringRadius * (0.35f + spark * 0.75f), fill)
+        fill.color = withAlpha(if (data.daily.done) MINT else GOLD, (110 * (1f - spark)).toInt())
+        canvas.drawCircle(iconCx, iconCy, iconR * (0.35f + spark * 0.70f), fill)
 
-        val textRight = iconCx - r.height() * 0.46f
-        textBold.textAlign = Paint.Align.RIGHT
-        textBold.textSize = r.height() * 0.145f
-        textBold.color = CREAM
-        fitFa(textBold, "چالش امروز", textRight - r.left - pad, textBold.textSize, r.height() * 0.10f)
-        canvas.drawText(Fa.text("چالش امروز"), textRight, r.top + r.height() * 0.24f, textBold)
+        val rewardW = r.height() * 0.62f
+        rect.set(r.left + pad * 0.8f, r.centerY() - r.height() * 0.21f, r.left + pad * 0.8f + rewardW, r.centerY() + r.height() * 0.21f)
+        fill.color = 0x26FFC857
+        canvas.drawRoundRect(rect, rect.height() * 0.5f, rect.height() * 0.5f, fill)
+        textBold.textAlign = Paint.Align.CENTER
+        textBold.textSize = rect.height() * 0.52f
+        textBold.color = GOLD
+        canvas.drawText(Fa.text("+${data.daily.challenge.reward}"), rect.centerX(), rect.centerY() + rect.height() * 0.17f, textBold)
 
+        val textRight = iconCx - iconR - pad
+        val textLeft = rect.right + pad
+        val title = Loc.pick("چالش امروز", "Daily challenge")
         val challenge = data.daily.challenge
-        textMedium.textAlign = Paint.Align.RIGHT
-        textMedium.textSize = r.height() * 0.115f
-        textMedium.color = if (data.daily.done) MINT else GOLD
-        fitFa(textMedium, challenge.title, textRight - r.left - pad, textMedium.textSize, r.height() * 0.085f)
-        canvas.drawText(Fa.text(challenge.title), textRight, r.top + r.height() * 0.43f, textMedium)
+        textBold.textAlign = Paint.Align.RIGHT
+        textBold.textSize = r.height() * 0.245f
+        textBold.color = if (data.daily.done) MINT else GOLD
+        fitFa(textBold, title, textRight - textLeft, textBold.textSize, r.height() * 0.17f)
+        canvas.drawText(Fa.text(title), textRight, r.top + r.height() * 0.33f, textBold)
 
         text.textAlign = Paint.Align.RIGHT
-        text.textSize = r.height() * 0.082f
-        text.color = 0xCCBFE0EE.toInt()
-        fitFa(text, challenge.hint, textRight - r.left - pad, text.textSize, r.height() * 0.062f)
-        canvas.drawText(Fa.text(challenge.hint), textRight, r.top + r.height() * 0.60f, text)
+        text.textSize = r.height() * 0.21f
+        text.color = 0xDDDFF0FA.toInt()
+        val line = "${challenge.title} • ${challenge.formatValue(data.daily.best)}"
+        fitFa(text, line, textRight - textLeft, text.textSize, r.height() * 0.145f)
+        canvas.drawText(Fa.text(line), textRight, r.top + r.height() * 0.62f, text)
 
-        val barTop = r.top + r.height() * 0.72f
-        val barHeight = r.height() * 0.105f
-        val barRight = textRight
-        val barLeft = r.left + pad + r.width() * 0.13f
-        rect.set(barLeft, barTop, barRight, barTop + barHeight)
+        val barTop = r.top + r.height() * 0.76f
+        val barHeight = r.height() * 0.085f
+        rect.set(textLeft, barTop, textRight, barTop + barHeight)
         fill.color = 0x55394B58
         canvas.drawRoundRect(rect, barHeight * 0.5f, barHeight * 0.5f, fill)
         val progress = data.daily.progress
         if (progress > 0.01f) {
-            rect.set(barLeft, barTop, barLeft + (barRight - barLeft) * progress, barTop + barHeight)
+            rect.set(textLeft, barTop, textLeft + (textRight - textLeft) * progress, barTop + barHeight)
             fill.color = if (data.daily.done) MINT else GOLD
             canvas.drawRoundRect(rect, barHeight * 0.5f, barHeight * 0.5f, fill)
-        }
-        textBold.textAlign = Paint.Align.LEFT
-        textBold.textSize = r.height() * 0.080f
-        textBold.color = Color.WHITE
-        canvas.drawText(
-            Fa.text(challenge.formatValue(data.daily.best)),
-            r.left + pad,
-            barTop - r.height() * 0.035f,
-            textBold
-        )
-
-        // Reward pill, RTL: sits at the far left of the bar.
-        val rewardW = r.width() * 0.14f
-        rect.set(r.left + pad, r.top + r.height() * 0.16f, r.left + pad + rewardW, r.top + r.height() * 0.34f)
-        fill.color = 0x26FFC857
-        canvas.drawRoundRect(rect, rect.height() * 0.5f, rect.height() * 0.5f, fill)
-        textBold.textAlign = Paint.Align.CENTER
-        textBold.textSize = rect.height() * 0.50f
-        textBold.color = GOLD
-        canvas.drawText(Fa.text("+${challenge.reward}"), rect.centerX(), rect.centerY() + rect.height() * 0.18f, textBold)
-        if (data.daily.done) {
-            fill.color = withAlpha(MINT, 0x33)
-            canvas.drawRoundRect(r, r.height() * 0.15f, r.height() * 0.15f, fill)
         }
     }
 
     private fun drawCarSpotlight(canvas: Canvas, data: MenuData, r: RectF, height: Float, time: Float) {
         drawGlass(canvas, r, height * 0.022f, data.profile.bodyLight, height)
-
-        textBold.textAlign = Paint.Align.RIGHT
-        textBold.textSize = r.height() * 0.085f
-        textBold.color = CREAM
-        canvas.drawText(Fa.text("ماشینِ تو"), r.right - r.height() * 0.10f, r.top + r.height() * 0.20f, textBold)
-
-        textMedium.textAlign = Paint.Align.RIGHT
-        textMedium.textSize = r.height() * 0.115f
-        textMedium.color = data.profile.bodyLight
-        canvas.drawText(Fa.text(data.profile.label), r.right - r.height() * 0.10f, r.top + r.height() * 0.38f, textMedium)
-
-        // Car preview on the left third.
-        val carX = r.left + r.width() * 0.24f
-        val carY = r.top + r.height() * 0.72f
-        fill.color = 0x44000000
-        rect.set(carX - r.width() * 0.16f, carY - r.height() * 0.02f, carX + r.width() * 0.16f, carY + r.height() * 0.09f)
-        canvas.drawOval(rect, fill)
+        val pad = r.height() * 0.14f
+        val carX = r.left + pad + r.height() * 0.20f
+        val carY = r.centerY() + r.height() * 0.06f
+        val scale = r.height() * 0.36f
         canvas.save()
         canvas.translate(carX, carY)
-        val scale = height * 0.112f
         canvas.scale(scale, scale)
-        canvas.rotate(-1.5f + sin(time * 0.9f) * 0.6f)
-        previewCar.wheelSpinRear = time * 1.3f
-        previewCar.wheelSpinFront = time * 1.3f
+        canvas.rotate(-1.5f + sin(time * 1.1f) * 0.8f)
+        previewCar.wheelSpinRear = time * 1.6f
+        previewCar.wheelSpinFront = time * 1.6f
         carArtist.draw(
             canvas, previewCar, previewTerrain, data.profile,
             showShadow = false,
             detail = data.quality.detailScale,
-            time = time
+            time = time,
+            tuning = data.tuning
         )
         canvas.restore()
 
-        val statsLeft = r.left + r.width() * 0.46f
-        val statsRight = r.right - r.height() * 0.55f
-        val barWidth = statsRight - statsLeft
-        drawStatRow(canvas, "شتاب", data.profile.engineScale / 1.30f, statsLeft, r.top + r.height() * 0.49f, barWidth, height * 0.012f, data.profile.bodyLight, height)
-        drawStatRow(canvas, "چسبندگی", data.profile.gripScale / 1.18f, statsLeft, r.top + r.height() * 0.61f, barWidth, height * 0.012f, 0xFF2AA198.toInt(), height)
-        drawStatRow(canvas, "سرعت نهایی", (data.profile.engineScale / 1.30f) * 0.88f + 0.12f, statsLeft, r.top + r.height() * 0.73f, barWidth, height * 0.012f, GOLD, height)
-
+        val textRight = r.right - pad
+        val textLeft = carX + r.height() * 0.30f
+        val kicker = Loc.pick("ماشین تو", "Your ride")
         text.textAlign = Paint.Align.RIGHT
-        text.textSize = r.height() * 0.066f
+        text.textSize = r.height() * 0.20f
         text.color = 0x99CFE4F1.toInt()
-        canvas.drawText(Fa.text("برای عوض کردن، برو گاراژ"), r.right - r.height() * 0.10f, r.bottom - r.height() * 0.09f, text)
+        canvas.drawText(Fa.text(kicker), textRight, r.top + r.height() * 0.32f, text)
+
+        textBold.textAlign = Paint.Align.RIGHT
+        textBold.textSize = r.height() * 0.30f
+        textBold.color = CREAM
+        fitFa(textBold, data.profile.label, textRight - textLeft, textBold.textSize, r.height() * 0.20f)
+        canvas.drawText(Fa.text(data.profile.label), textRight, r.top + r.height() * 0.62f, textBold)
+
+        val upgradeCount = data.tuning.engine + data.tuning.tires + data.tuning.suspension + data.tuning.fuel
+        val sub = Loc.pick(
+            "قدرت ${Fa.number((data.tuning.engineScale * 100).toInt())}٪ • ${Fa.number(upgradeCount)} ارتقا",
+            "Power ${Fa.number((data.tuning.engineScale * 100).toInt())}% • ${Fa.number(upgradeCount)} upgrades"
+        )
+        text.textAlign = Paint.Align.RIGHT
+        text.textSize = r.height() * 0.18f
+        text.color = data.profile.bodyLight
+        fitFa(text, sub, textRight - textLeft, text.textSize, r.height() * 0.125f)
+        canvas.drawText(Fa.text(sub), textRight, r.top + r.height() * 0.83f, text)
     }
 
-    private fun drawHomeDriver(canvas: Canvas, data: MenuData, r: RectF, height: Float) {
+    private fun drawHomeDriver(canvas: Canvas, data: MenuData, r: RectF, height: Float, time: Float) {
         drawGlass(canvas, r, height * 0.022f, GOLD, height)
-        val avatarR = r.height() * 0.34f
-        val avatarCx = r.right - avatarR - height * 0.020f
+        val avatarR = r.height() * 0.33f
+        val avatarCx = r.right - avatarR - height * 0.016f
         val avatarCy = r.centerY()
 
         fill.color = 0x33FFC857
-        canvas.drawCircle(avatarCx, avatarCy, avatarR * 1.10f, fill)
+        canvas.drawCircle(avatarCx, avatarCy, avatarR * 1.12f + sin(time * 2f) * height * 0.002f, fill)
         fill.color = data.profile.helmet
         canvas.drawCircle(avatarCx, avatarCy, avatarR, fill)
         drawFace(canvas, avatarCx, avatarCy - avatarR * 0.10f, avatarR * 0.62f, 0xFF10202B.toInt())
 
+        val nameRight = avatarCx - avatarR - height * 0.016f
         textBold.textAlign = Paint.Align.RIGHT
-        textBold.textSize = r.height() * 0.125f
+        textBold.textSize = r.height() * 0.26f
         textBold.color = CREAM
-        val nameRight = avatarCx - avatarR - height * 0.020f
-        fitFa(textBold, data.driverName, nameRight - r.left - height * 0.14f, textBold.textSize, r.height() * 0.085f)
-        canvas.drawText(Fa.text(data.driverName), nameRight, r.top + r.height() * 0.34f, textBold)
+        fitFa(textBold, data.driverName, nameRight - r.left - height * 0.030f, textBold.textSize, r.height() * 0.17f)
+        canvas.drawText(Fa.text(data.driverName), nameRight, r.top + r.height() * 0.40f, textBold)
 
-        val rank = rankFor(data.stats.best)
+        val rank = Loc.translate(rankFor(data.stats.best))
         textMedium.textAlign = Paint.Align.RIGHT
-        textMedium.textSize = r.height() * 0.092f
+        textMedium.textSize = r.height() * 0.20f
         textMedium.color = GOLD
-        canvas.drawText(Fa.text("رتبه: $rank"), nameRight, r.top + r.height() * 0.52f, textMedium)
-
-        val chips = arrayOf(
-            Loc.pick(
-                "${Fa.number(data.stats.runs)} دور",
-                "${Fa.number(data.stats.runs)} runs"
-            ) to Loc.pick("دور", "Runs"),
-            Loc.pick(
-                "${Fa.number(data.best.toInt())} متر",
-                "${Fa.number(data.best.toInt())} m"
-            ) to Loc.pick("رکورد", "Best"),
-            "${Fa.number(data.achievements.count { it.unlocked })}/${Fa.number(data.achievements.size)}" to
-                Loc.pick("نشان", "Badges")
+        val rankLine = Loc.pick(
+            "رتبه: $rank • رکورد ${Fa.number(data.best.toInt())} متر",
+            "Rank: $rank • Best ${Fa.number(data.best.toInt())} m"
         )
-        val leftEdge = r.left + r.width() * 0.020f
-        val rightEdge = avatarCx - avatarR - r.width() * 0.020f
-        val chipTop = r.top + r.height() * 0.52f
-        val chipHeight = r.height() * 0.32f
-        val chipGap = r.width() * 0.012f
-        val chipWidth = (rightEdge - leftEdge - chipGap * 2f) / 3f
-        for (i in chips.indices) {
-            val left = rightEdge - (i + 1) * chipWidth - i * chipGap
-            rect.set(left, chipTop, left + chipWidth, chipTop + chipHeight)
-            fill.color = 0x1AFFFFFF
-            canvas.drawRoundRect(rect, chipHeight * 0.28f, chipHeight * 0.28f, fill)
-            textBold.textAlign = Paint.Align.CENTER
-            textBold.textSize = chipHeight * 0.40f
-            textBold.color = Color.WHITE
-            fitText(textBold, Fa.text(chips[i].first), chipWidth - height * 0.012f, chipHeight * 0.40f, chipHeight * 0.24f)
-            canvas.drawText(Fa.text(chips[i].first), rect.centerX(), chipTop + chipHeight * 0.45f, textBold)
-            text.textAlign = Paint.Align.CENTER
-            text.textSize = chipHeight * 0.26f
-            text.color = 0x99BFE0EE.toInt()
-            canvas.drawText(Fa.text(chips[i].second), rect.centerX(), chipTop + chipHeight * 0.80f, text)
-        }
+        fitFa(textMedium, rankLine, nameRight - r.left - height * 0.030f, textMedium.textSize, r.height() * 0.14f)
+        canvas.drawText(Fa.text(rankLine), nameRight, r.top + r.height() * 0.68f, textMedium)
 
-        // Rank progress as a slim underline, clear of the name and chips.
+        // Slim rank progress underline.
         val nextRank = RANKS.firstOrNull { it.second > data.stats.best }
-        if (nextRank != null && rightEdge > leftEdge) {
+        if (nextRank != null) {
             val previous = RANKS.lastOrNull { it.second <= data.stats.best }?.second ?: 0f
             val span = (nextRank.second - previous).coerceAtLeast(1f)
             val progress = ((data.stats.best - previous) / span).coerceIn(0f, 1f)
-            val barTop = r.top + r.height() * 0.885f
-            rect.set(leftEdge, barTop, rightEdge, barTop + r.height() * 0.045f)
+            val left = r.left + r.width() * 0.05f
+            val barTop = r.bottom - r.height() * 0.14f
+            rect.set(left, barTop, nameRight, barTop + r.height() * 0.045f)
             fill.color = 0x55394B58
             canvas.drawRoundRect(rect, rect.height() * 0.5f, rect.height() * 0.5f, fill)
-            if (progress > 0.01f) {
-                rect.set(leftEdge, barTop, leftEdge + (rightEdge - leftEdge) * progress, barTop + r.height() * 0.045f)
+            if (progress > 0.02f) {
+                rect.set(left, barTop, left + (nameRight - left) * progress, barTop + r.height() * 0.045f)
                 fill.color = GOLD
                 canvas.drawRoundRect(rect, rect.height() * 0.5f, rect.height() * 0.5f, fill)
             }
-            text.textAlign = Paint.Align.LEFT
-            text.textSize = r.height() * 0.060f
-            text.color = 0x77CFE4F1.toInt()
-            canvas.drawText(
-                Fa.text(Loc.pick("تا ${Loc.translate(nextRank.first)}", "Next: ${Loc.translate(nextRank.first)}")),
-                leftEdge,
-                r.top + r.height() * 0.975f,
-                text
-            )
         }
     }
 
@@ -738,22 +724,18 @@ class MenuRenderer {
         height: Float,
         time: Float
     ) {
-        drawGlass(
-            canvas, r, height * 0.020f,
-            if (selected) GOLD else if (unlocked) biome.grassLight else 0x33FFFFFF,
-            height
-        )
+        val accent = if (selected) GOLD else if (unlocked) biome.grassLight else 0x66FFFFFF
+        drawGlass(canvas, r, height * 0.022f, accent, height)
 
-        // Miniature postcard on the right.
-        val pad = r.height() * 0.12f
-        val sceneW = r.width() * 0.36f
-        val scene = RectF(r.right - pad - sceneW, r.top + pad, r.right - pad, r.bottom - pad)
+        // Miniature live postcard on the right.
+        val pad = r.height() * 0.14f
+        val sceneSize = r.height() - pad * 2f
+        val scene = RectF(r.right - pad - sceneSize, r.top + pad, r.right - pad, r.top + pad + sceneSize)
         canvas.save()
         clipRect.set(scene)
         tempPath.reset()
-        tempPath.addRoundRect(scene, height * 0.016f, height * 0.016f, Path.Direction.CW)
+        tempPath.addRoundRect(scene, height * 0.012f, height * 0.012f, Path.Direction.CW)
         canvas.clipPath(tempPath)
-
         fill.shader = LinearGradient(
             0f, scene.top, 0f, scene.bottom,
             intArrayOf(biome.skyTop, biome.skyMid, biome.skyLow),
@@ -763,55 +745,39 @@ class MenuRenderer {
         canvas.drawRect(scene, fill)
         fill.shader = null
         fill.color = biome.sunColor
-        canvas.drawCircle(scene.right - scene.width() * 0.24f, scene.top + scene.height() * 0.30f, scene.height() * 0.11f, fill)
-
+        canvas.drawCircle(scene.right - scene.width() * 0.26f, scene.top + scene.height() * 0.28f, scene.height() * 0.13f, fill)
         tempPath.reset()
         tempPath.moveTo(scene.left, scene.bottom)
-        tempPath.lineTo(scene.left, scene.bottom - scene.height() * 0.36f)
-        tempPath.lineTo(scene.left + scene.width() * 0.34f, scene.top + scene.height() * 0.46f)
-        tempPath.lineTo(scene.left + scene.width() * 0.60f, scene.bottom - scene.height() * 0.30f)
-        tempPath.lineTo(scene.right, scene.top + scene.height() * 0.50f)
+        tempPath.lineTo(scene.left + scene.width() * 0.30f, scene.top + scene.height() * 0.46f)
+        tempPath.lineTo(scene.left + scene.width() * 0.62f, scene.bottom - scene.height() * 0.36f)
+        tempPath.lineTo(scene.right, scene.top + scene.height() * 0.52f)
         tempPath.lineTo(scene.right, scene.bottom)
         tempPath.close()
         fill.color = biome.ridgeFar
         canvas.drawPath(tempPath, fill)
-
-        fill.color = biome.grassDark
-        rect.set(scene.left, scene.bottom - scene.height() * 0.26f, scene.right, scene.bottom)
-        canvas.drawRect(rect, fill)
         fill.color = biome.grass
-        rect.set(scene.left, scene.bottom - scene.height() * 0.26f, scene.right, scene.bottom - scene.height() * 0.17f)
+        rect.set(scene.left, scene.bottom - scene.height() * 0.24f, scene.right, scene.bottom)
         canvas.drawRect(rect, fill)
         fill.color = biome.grassLight
-        rect.set(scene.left, scene.bottom - scene.height() * 0.26f, scene.right, scene.bottom - scene.height() * 0.24f)
+        rect.set(scene.left, scene.bottom - scene.height() * 0.24f, scene.right, scene.bottom - scene.height() * 0.16f)
         canvas.drawRect(rect, fill)
-
-        // Tiny flag.
-        stroke.strokeWidth = max(1.5f, height * 0.002f)
-        stroke.color = 0xFF4A3524.toInt()
-        canvas.drawLine(scene.left + scene.width() * 0.72f, scene.bottom - scene.height() * 0.26f, scene.left + scene.width() * 0.72f, scene.top + scene.height() * 0.10f, stroke)
-        fill.color = GOLD
-        tempPath.reset()
-        tempPath.moveTo(scene.left + scene.width() * 0.72f, scene.top + scene.height() * 0.10f)
-        tempPath.lineTo(scene.left + scene.width() * 0.72f, scene.top + scene.height() * 0.26f)
-        tempPath.lineTo(scene.left + scene.width() * 0.92f, scene.top + scene.height() * 0.18f)
-        tempPath.close()
-        canvas.drawPath(tempPath, fill)
+        if (selected) {
+            val sweep = ((time * 0.45f) % 1.4f - 0.2f)
+            fill.color = 0x33FFFFFF
+            canvas.drawCircle(scene.left + scene.width() * sweep, scene.top + scene.height() * 0.3f, scene.height() * 0.24f, fill)
+        }
         canvas.restore()
 
-        stroke.strokeWidth = max(1.5f, height * 0.002f)
-        stroke.color = 0x44FFFFFF
-        canvas.drawRoundRect(scene, height * 0.016f, height * 0.016f, stroke)
-
         val textRight = scene.left - r.height() * 0.14f
+        val textLeft = r.left + pad * 0.9f
         textBold.textAlign = Paint.Align.RIGHT
-        textBold.textSize = r.height() * 0.22f
-        textBold.color = if (unlocked) CREAM else 0x77FFFFFF
-        fitFa(textBold, biome.label, textRight - r.left - pad, textBold.textSize, r.height() * 0.15f)
-        canvas.drawText(Fa.text(biome.label), textRight, r.top + r.height() * 0.38f, textBold)
+        textBold.textSize = r.height() * 0.29f
+        textBold.color = if (unlocked) CREAM else 0x88FFFFFF.toInt()
+        fitFa(textBold, biome.label, textRight - textLeft, textBold.textSize, r.height() * 0.19f)
+        canvas.drawText(Fa.text(biome.label), textRight, r.top + r.height() * 0.42f, textBold)
 
         text.textAlign = Paint.Align.RIGHT
-        text.textSize = r.height() * 0.145f
+        text.textSize = r.height() * 0.19f
         if (unlocked) {
             text.color = if (selected) GOLD else if (goalCompleted) MINT else 0x99CFE4F1.toInt()
             val status = when {
@@ -825,31 +791,25 @@ class MenuRenderer {
                     "Goal: ${Fa.number(biome.goalDistance.toInt())} m"
                 )
             }
-            fitFa(text, status, textRight - r.left - pad, text.textSize, r.height() * 0.11f)
-            canvas.drawText(Fa.text(status), textRight, r.top + r.height() * 0.62f, text)
+            fitFa(text, status, textRight - textLeft, text.textSize, r.height() * 0.14f)
+            canvas.drawText(Fa.text(status), textRight, r.top + r.height() * 0.76f, text)
         } else {
             text.color = 0x99B9C6D2.toInt()
             val locked = Loc.pick(
                 "قفل تا ${Fa.number(biome.unlockDistance.toInt())} متر",
                 "Locked until ${Fa.number(biome.unlockDistance.toInt())} m"
             )
-            fitFa(text, locked, textRight - r.left - pad, text.textSize, r.height() * 0.11f)
-            canvas.drawText(Fa.text(locked), textRight, r.top + r.height() * 0.62f, text)
-        }
-
-        text.textAlign = Paint.Align.RIGHT
-        text.textSize = r.height() * 0.12f
-        text.color = if (unlocked) 0x88CFE4F1.toInt() else 0x55FFFFFF
-        fitFa(text, biome.tagline, textRight - r.left - pad, text.textSize, r.height() * 0.09f)
-        canvas.drawText(Fa.text(biome.tagline), textRight, r.top + r.height() * 0.79f, text)
-
-        if (!unlocked) {
+            fitFa(text, locked, textRight - textLeft, text.textSize, r.height() * 0.14f)
+            canvas.drawText(Fa.text(locked), textRight, r.top + r.height() * 0.76f, text)
             fill.color = 0x66000000
-            canvas.drawRoundRect(r, height * 0.020f, height * 0.020f, fill)
-        } else if (selected) {
+            canvas.drawRoundRect(r, height * 0.022f, height * 0.022f, fill)
+        }
+        if (selected) {
+            val pulse = 0.5f + 0.5f * sin(time * 2.7f)
+            stroke.style = Paint.Style.STROKE
             stroke.strokeWidth = max(2f, height * 0.0032f)
-            stroke.color = Color.argb((170 + 60 * (0.5f + 0.5f * sin(time * 2.7f))).toInt(), 255, 200, 87)
-            canvas.drawRoundRect(r, height * 0.020f, height * 0.020f, stroke)
+            stroke.color = Color.argb((170 + 60 * pulse).toInt(), 255, 200, 87)
+            canvas.drawRoundRect(r, height * 0.022f, height * 0.022f, stroke)
         }
     }
 
@@ -859,35 +819,313 @@ class MenuRenderer {
         canvas: Canvas,
         data: MenuData,
         layout: MenuLayout,
+        width: Float,
         height: Float,
         time: Float
     ) {
+        val margin = height * 0.026f
+        val upgrades = layout.garageUpgrades
+        val stageLeft = upgrades[0].right + height * 0.025f
+        val stageRight = width - margin
+        val stageTop = height * 0.140f
+        val stageBottom = layout.garageCards[0].top - height * 0.018f
+        val stageCx = (stageLeft + stageRight) / 2f
+        val platformY = stageBottom - height * 0.040f
+        val scale = min(stageBottom - stageTop, stageRight - stageLeft) * 0.42f
+        val profile = data.profile
+
+        // Floor spotlight and glass vitrine behind the car.
+        val pool = RadialGradient(
+            stageCx, platformY, scale * 1.55f,
+            intArrayOf(withAlpha(profile.bodyLight, 0x55), withAlpha(profile.body, 0x22), 0x00000000),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        fill.shader = pool
+        canvas.save()
+        canvas.translate(stageCx, platformY)
+        canvas.scale(1f, 0.34f)
+        canvas.drawCircle(0f, 0f, scale * 1.55f, fill)
+        canvas.restore()
+        fill.shader = null
+
+        // Rotating turntable rings: dashed arcs sweep around the wheels.
+        val ringW = scale * 2.15f
+        val ringH = scale * 0.50f
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeCap = Paint.Cap.ROUND
+        stroke.strokeWidth = max(2f, height * 0.003f)
+        stroke.color = withAlpha(profile.bodyLight, 0x55)
+        rect.set(stageCx - ringW / 2f, platformY - ringH / 2f, stageCx + ringW / 2f, platformY + ringH / 2f)
+        canvas.drawOval(rect, stroke)
+        stroke.strokeWidth = max(3f, height * 0.005f)
+        stroke.color = withAlpha(GOLD, 0xCC)
+        for (i in 0 until 4) {
+            val sweep = (time * 34f + i * 90f) % 360f
+            canvas.drawArc(rect, sweep, 34f, false, stroke)
+        }
+        stroke.strokeWidth = max(1.5f, height * 0.002f)
+        stroke.color = withAlpha(GOLD, 0x44)
+        val innerW = scale * 1.70f
+        val innerH = scale * 0.38f
+        rect.set(stageCx - innerW / 2f, platformY - innerH / 2f, stageCx + innerW / 2f, platformY + innerH / 2f)
+        canvas.drawOval(rect, stroke)
+
+        // Soft floor shadow under the chassis.
+        fill.color = 0x77000000
+        rect.set(stageCx - scale * 0.95f, platformY - scale * 0.05f, stageCx + scale * 0.95f, platformY + scale * 0.20f)
+        canvas.drawOval(rect, fill)
+
+        // Turntable spin: slow horizontal yaw sweep with a gentle showroom lean.
+        val turn = cos(time * 0.50f)
+        val yawScale = 0.56f + 0.44f * abs(turn)
+        val bob = sin(time * 1.6f) * height * 0.0025f
+        previewCar.wheelSpinRear = time * 1.8f
+        previewCar.wheelSpinFront = time * 1.8f
+        canvas.save()
+        canvas.translate(stageCx, platformY + bob)
+        canvas.rotate(sin(time * 0.9f) * 1.2f)
+        canvas.scale(scale * yawScale, scale)
+        carArtist.draw(
+            canvas,
+            previewCar,
+            previewTerrain,
+            profile,
+            showShadow = false,
+            detail = data.quality.detailScale,
+            time = time,
+            tuning = data.tuning
+        )
+        canvas.restore()
+
+        // Moving specular glide across the paintwork.
+        val glide = ((time * 0.28f) % 1.6f - 0.3f)
+        fill.shader = LinearGradient(
+            stageCx - scale + glide * scale * 2f, stageTop,
+            stageCx - scale + glide * scale * 2f + scale * 0.35f, platformY,
+            intArrayOf(0x00FFFFFF, 0x1CFFFFFF, 0x00FFFFFF),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        rect.set(stageCx - scale * 1.05f, platformY - scale * 1.05f, stageCx + scale * 1.15f, platformY)
+        canvas.save()
+        canvas.clipRect(rect)
+        canvas.drawRect(rect, fill)
+        canvas.restore()
+        fill.shader = null
+
+        // Selected car plate + live stat bars in the top-right corner of the stage.
+        val plateW = min(height * 0.360f, (stageRight - stageLeft) * 0.34f)
+        val plateH = height * 0.150f
+        val plate = RectF(stageRight - plateW, stageTop, stageRight, stageTop + plateH)
+        drawGlass(canvas, plate, height * 0.020f, profile.bodyLight, height)
+        val padP = height * 0.016f
+        textBold.textAlign = Paint.Align.RIGHT
+        textBold.textSize = plateH * 0.26f
+        textBold.color = CREAM
+        fitFa(textBold, profile.label, plate.width() - padP * 2f, textBold.textSize, plateH * 0.17f)
+        canvas.drawText(Fa.text(profile.label), plate.right - padP, plate.top + plateH * 0.30f, textBold)
+        val drivetrain = Loc.pick(
+            "${profile.drivetrain.label} • ${profile.tireType.label}",
+            "${profile.drivetrain.label} • ${profile.tireType.label}"
+        )
+        text.textAlign = Paint.Align.RIGHT
+        text.textSize = plateH * 0.155f
+        text.color = 0x99CFE4F1.toInt()
+        fitFa(text, drivetrain, plate.width() - padP * 2f, text.textSize, plateH * 0.11f)
+        canvas.drawText(Fa.text(drivetrain), plate.right - padP, plate.top + plateH * 0.52f, text)
+        val barRight = plate.right - padP
+        val barLeft = plate.left + padP
+        val engineFraction = (profile.engineScale * data.tuning.engineScale / 1.30f).coerceIn(0.05f, 1f)
+        val gripFraction = (profile.gripScale * data.tuning.gripScale / 1.18f).coerceIn(0.05f, 1f)
+        drawStatRow(canvas, Loc.pick("قدرت", "Power"), engineFraction, barLeft, plate.top + plateH * 0.66f, barRight - barLeft, height * 0.008f, profile.bodyLight, height)
+        drawStatRow(canvas, Loc.pick("چسبندگی", "Grip"), gripFraction, barLeft, plate.top + plateH * 0.88f, barRight - barLeft, height * 0.008f, 0xFF2AA198.toInt(), height)
+
+        // Four visible upgrade lines on the left; tap anywhere on a row to buy.
+        for (i in upgrades.indices) {
+            val part = UpgradePart.values()[i]
+            drawUpgradeRow(canvas, upgrades[i], part, data, height, time)
+        }
+
+        // Five compact car selector chips above the play button.
         for (i in PROFILES.indices) {
-            drawCarCard(
+            drawCarChip(
                 canvas,
                 layout.garageCards[i],
                 PROFILES[i],
-                selected = PROFILES[i] == data.profile,
+                selected = PROFILES[i] == profile,
                 owned = data.ownedCarIds.contains(PROFILES[i].id),
                 coins = data.coins,
                 height = height,
-                detail = data.quality.detailScale,
                 time = time
             )
         }
-        val hintY = layout.garageCards[0].bottom + height * 0.050f
-        text.textAlign = Paint.Align.CENTER
-        text.textSize = height * 0.025f
-        text.color = 0x99CFE4F1.toInt()
-        canvas.drawText(
-            Fa.text("سکه‌ها رو خرج کن، غرورت رو بالا ببر. ماشین بعدی همیشه شاخ‌تره."),
-            layout.garageCards[2].centerX(),
-            hintY,
-            text
-        )
     }
 
-    private fun drawCarCard(
+    private fun drawUpgradeRow(
+        canvas: Canvas,
+        r: RectF,
+        part: UpgradePart,
+        data: MenuData,
+        height: Float,
+        time: Float
+    ) {
+        val level = data.tuning.level(part)
+        val maxLevel = part.maxLevel
+        val maxed = level >= maxLevel
+        val cost = part.costFor(level)
+        val affordable = !maxed && data.coins >= cost
+        val accent = when (part) {
+            UpgradePart.ENGINE -> CORAL
+            UpgradePart.TIRES -> 0xFF2AA198.toInt()
+            UpgradePart.SUSPENSION -> GOLD
+            UpgradePart.FUEL -> MINT
+        }
+
+        drawGlass(canvas, r, height * 0.020f, if (maxed) MINT else accent, height)
+        if (affordable) {
+            val pulse = 0.5f + 0.5f * sin(time * 3.4f + part.ordinal)
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeWidth = max(1.5f, height * 0.0022f)
+            stroke.color = withAlpha(GOLD, (90 + pulse * 90).toInt())
+            canvas.drawRoundRect(r, height * 0.020f, height * 0.020f, stroke)
+        }
+
+        val pad = height * 0.014f
+        // Icon bubble on the right edge.
+        val iconR = r.height() * 0.27f
+        val iconCx = r.right - pad - iconR
+        val iconCy = r.centerY() - r.height() * 0.10f
+        fill.color = withAlpha(accent, 0x33)
+        canvas.drawCircle(iconCx, iconCy, iconR, fill)
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeWidth = max(1.5f, height * 0.002f)
+        stroke.color = withAlpha(accent, 0xAA)
+        canvas.drawCircle(iconCx, iconCy, iconR, stroke)
+        drawUpgradeGlyph(canvas, part, iconCx, iconCy, iconR * 0.52f, accent, height)
+
+        // Label and level pips to the left of the icon.
+        val textRight = iconCx - iconR - height * 0.012f
+        val label = when (part) {
+            UpgradePart.ENGINE -> Loc.pick("موتور", "Engine")
+            UpgradePart.TIRES -> Loc.pick("تایر", "Tyres")
+            UpgradePart.SUSPENSION -> Loc.pick("تعلیق", "Suspension")
+            UpgradePart.FUEL -> Loc.pick("باک سوخت", "Fuel tank")
+        }
+        textBold.textAlign = Paint.Align.RIGHT
+        textBold.textSize = r.height() * 0.245f
+        textBold.color = CREAM
+        fitFa(textBold, label, textRight - r.left - height * 0.060f, textBold.textSize, r.height() * 0.16f)
+        canvas.drawText(Fa.text(label), textRight, r.top + r.height() * 0.40f, textBold)
+
+        // Level pips, right-to-left under the label.
+        val pipR = height * 0.0062f
+        val pipGap = height * 0.019f
+        for (i in 0 until maxLevel) {
+            val cx = textRight - pipR - i * pipGap
+            fill.color = if (i < level) accent else 0x44FFFFFF
+            canvas.drawCircle(cx, r.top + r.height() * 0.67f, pipR, fill)
+            if (i < level) {
+                fill.color = 0x66FFFFFF
+                canvas.drawCircle(cx - pipR * 0.3f, r.top + r.height() * 0.67f - pipR * 0.3f, pipR * 0.34f, fill)
+            }
+        }
+
+        // Cost / state pill on the left.
+        val pillW = min(r.width() * 0.34f, height * 0.180f)
+        val pillH = r.height() * 0.42f
+        rect.set(r.left + height * 0.012f, r.centerY() - pillH / 2f, r.left + height * 0.012f + pillW, r.centerY() + pillH / 2f)
+        fill.color = when {
+            maxed -> 0x262BFFB3
+            affordable -> 0x33FFC857
+            else -> 0x14FFFFFF
+        }
+        canvas.drawRoundRect(rect, pillH * 0.5f, pillH * 0.5f, fill)
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeWidth = max(1.2f, height * 0.0018f)
+        stroke.color = when {
+            maxed -> 0x662BFFB3
+            affordable -> 0x88FFC857.toInt()
+            else -> 0x22FFFFFF
+        }
+        canvas.drawRoundRect(rect, pillH * 0.5f, pillH * 0.5f, stroke)
+
+        textBold.textAlign = Paint.Align.CENTER
+        textBold.textSize = pillH * 0.44f
+        val pillText = when {
+            maxed -> Loc.pick("فول", "MAX")
+            else -> "+${Fa.number(cost)}"
+        }
+        textBold.color = when {
+            maxed -> MINT
+            affordable -> GOLD
+            else -> 0x88CFE4F1.toInt()
+        }
+        fitText(textBold, Fa.text(pillText), pillW - height * 0.010f, textBold.textSize, pillH * 0.30f)
+        canvas.drawText(Fa.text(pillText), rect.centerX(), rect.centerY() + pillH * 0.16f, textBold)
+    }
+
+    private fun drawUpgradeGlyph(
+        canvas: Canvas,
+        part: UpgradePart,
+        cx: Float,
+        cy: Float,
+        s: Float,
+        color: Int,
+        height: Float
+    ) {
+        fill.color = color
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeCap = Paint.Cap.ROUND
+        stroke.strokeWidth = max(1.6f, height * 0.0032f)
+        stroke.color = color
+        when (part) {
+            UpgradePart.ENGINE -> {
+                rect.set(cx - s, cy - s * 0.55f, cx + s * 0.55f, cy + s * 0.55f)
+                canvas.drawRoundRect(rect, s * 0.22f, s * 0.22f, fill)
+                canvas.drawRect(cx + s * 0.55f, cy - s * 0.22f, cx + s, cy + s * 0.22f, fill)
+                for (i in 0 until 3) {
+                    val x = cx - s * 0.65f + i * s * 0.45f
+                    canvas.drawLine(x, cy - s * 0.55f, x, cy - s * 0.90f, stroke)
+                }
+            }
+            UpgradePart.TIRES -> {
+                stroke.strokeWidth = max(2.2f, height * 0.0042f)
+                canvas.drawCircle(cx, cy, s * 0.88f, stroke)
+                fill.color = INK
+                canvas.drawCircle(cx, cy, s * 0.34f, fill)
+                stroke.color = color
+                for (i in 0 until 6) {
+                    val a = i * (Math.PI / 3.0).toFloat()
+                    canvas.drawLine(cx + cos(a) * s * 0.88f, cy + sin(a) * s * 0.88f, cx + cos(a) * s * 1.08f, cy + sin(a) * s * 1.08f, stroke)
+                }
+            }
+            UpgradePart.SUSPENSION -> {
+                tempPath.reset()
+                tempPath.moveTo(cx - s * 0.9f, cy - s * 0.75f)
+                tempPath.lineTo(cx - s * 0.2f, cy - s * 0.40f)
+                tempPath.lineTo(cx - s * 0.9f, cy - s * 0.05f)
+                tempPath.lineTo(cx - s * 0.2f, cy + s * 0.30f)
+                tempPath.lineTo(cx - s * 0.9f, cy + s * 0.65f)
+                canvas.drawPath(tempPath, stroke)
+                canvas.drawLine(cx + s * 0.15f, cy - s * 0.85f, cx + s * 0.15f, cy + s * 0.85f, stroke)
+                canvas.drawCircle(cx + s * 0.15f, cy, s * 0.32f, fill)
+            }
+            UpgradePart.FUEL -> {
+                rect.set(cx - s * 0.72f, cy - s * 0.80f, cx + s * 0.72f, cy + s * 0.95f)
+                canvas.drawRoundRect(rect, s * 0.24f, s * 0.24f, fill)
+                canvas.drawRect(cx + s * 0.30f, cy - s * 1.10f, cx + s * 0.68f, cy - s * 0.78f, fill)
+                stroke.color = INK
+                stroke.strokeWidth = max(1.6f, height * 0.003f)
+                rect.set(cx - s * 0.28f, cy - s * 0.20f, cx + s * 0.28f, cy + s * 0.34f)
+                canvas.drawArc(rect, 0f, 180f, false, stroke)
+                canvas.drawLine(cx - s * 0.28f, cy + s * 0.08f, cx - s * 0.28f, cy - s * 0.02f, stroke)
+                canvas.drawLine(cx + s * 0.28f, cy + s * 0.08f, cx + s * 0.28f, cy - s * 0.02f, stroke)
+            }
+        }
+    }
+
+    private fun drawCarChip(
         canvas: Canvas,
         r: RectF,
         profile: CarProfile,
@@ -895,128 +1133,69 @@ class MenuRenderer {
         owned: Boolean,
         coins: Int,
         height: Float,
-        detail: Float,
         time: Float
     ) {
         drawGlass(
-            canvas, r, height * 0.022f,
+            canvas, r, height * 0.020f,
             if (selected) GOLD else if (owned) profile.bodyLight else 0x33FFFFFF,
             height
         )
+        val pad = r.width() * 0.08f
+        // Tiny side-view car badge.
+        val carW = r.width() * 0.46f
+        val carH = carW * 0.36f
+        val carLeft = r.centerX() - carW / 2f
+        val carTop = r.top + r.height() * 0.16f
+        fill.color = withAlpha(profile.body, if (owned || selected) 0xFF else 0x88)
+        tempPath.reset()
+        tempPath.moveTo(carLeft, carTop + carH * 0.62f)
+        tempPath.lineTo(carLeft + carW * 0.14f, carTop + carH * 0.10f)
+        tempPath.lineTo(carLeft + carW * 0.78f, carTop + carH * 0.10f)
+        tempPath.lineTo(carLeft + carW, carTop + carH * 0.62f)
+        tempPath.close()
+        canvas.drawPath(tempPath, fill)
+        fill.color = withAlpha(profile.bodyLight, if (owned || selected) 0xCC else 0x66)
+        rect.set(carLeft + carW * 0.22f, carTop + carH * 0.12f, carLeft + carW * 0.62f, carTop + carH * 0.44f)
+        canvas.drawRoundRect(rect, carH * 0.10f, carH * 0.10f, fill)
+        fill.color = 0xFF11181F.toInt()
+        canvas.drawCircle(carLeft + carW * 0.24f, carTop + carH * 0.66f, carH * 0.20f, fill)
+        canvas.drawCircle(carLeft + carW * 0.78f, carTop + carH * 0.66f, carH * 0.20f, fill)
+        fill.color = profile.accent
+        canvas.drawCircle(carLeft + carW * 0.24f, carTop + carH * 0.66f, carH * 0.09f, fill)
+        canvas.drawCircle(carLeft + carW * 0.78f, carTop + carH * 0.66f, carH * 0.09f, fill)
 
-        val pad = r.width() * 0.05f
-        val carScale = r.width() * 0.78f
-        val carY = r.top + r.height() * 0.26f
+        textBold.textAlign = Paint.Align.CENTER
+        textBold.textSize = r.height() * 0.20f
+        textBold.color = if (owned || selected) CREAM else 0x99CFE4F1.toInt()
+        fitFa(textBold, profile.label, r.width() - pad * 2f, textBold.textSize, r.height() * 0.14f)
+        canvas.drawText(Fa.text(profile.label), r.centerX(), r.top + r.height() * 0.62f, textBold)
+
+        text.textAlign = Paint.Align.CENTER
+        text.textSize = r.height() * 0.155f
+        val status = when {
+            selected -> Loc.pick("سوار", "Equipped")
+            owned -> Loc.pick("مال خودته", "Owned")
+            else -> "${Fa.number(profile.price)} " + Loc.pick("سکه", "coins")
+        }
+        text.color = when {
+            selected -> GOLD
+            owned -> MINT
+            coins >= profile.price -> GOLD
+            else -> 0x88CFE4F1.toInt()
+        }
+        fitFa(text, status, r.width() - pad * 2f, text.textSize, r.height() * 0.11f)
+        canvas.drawText(Fa.text(status), r.centerX(), r.top + r.height() * 0.83f, text)
+
         if (selected) {
-            // Garage turntable: soft floor pool, two rings and a slow specular sweep.
-            val ringCx = r.centerX()
-            val ringCy = carY + carScale * 0.14f
-            fill.shader = null
-            fill.color = withAlpha(profile.bodyLight, 0x22)
-            canvas.drawOval(ringCx - carScale * 0.62f, ringCy - carScale * 0.12f, ringCx + carScale * 0.62f, ringCy + carScale * 0.16f, fill)
-            stroke.style = Paint.Style.STROKE
-            stroke.strokeWidth = max(1.5f, height * 0.0022f)
-            stroke.color = withAlpha(GOLD, 0x66)
-            rect.set(ringCx - carScale * 0.56f, ringCy - carScale * 0.11f, ringCx + carScale * 0.56f, ringCy + carScale * 0.14f)
-            canvas.drawOval(rect, stroke)
-            stroke.color = withAlpha(GOLD, 0xCC)
-            stroke.strokeWidth = max(2f, height * 0.003f)
-            val sweep = (time * 46f) % 360f
-            canvas.drawArc(rect, sweep, 54f, false, stroke)
-            canvas.drawArc(rect, sweep + 180f, 34f, false, stroke)
-        }
-        canvas.save()
-        canvas.translate(r.centerX(), carY)
-        val bob = sin(time * 1.4f + profile.ordinal) * height * 0.003f
-        canvas.translate(0f, bob)
-        if (selected && detail > 0.9f) {
-            canvas.rotate(sin(time * 1.8f) * 1.2f)
-        }
-        carArtist.drawBadge(canvas, profile, 0f, 0f, carScale, detail)
-        // A subtle moving gloss band across the bodywork.
-        val glossX = ((time * 0.38f + profile.ordinal * 0.19f) % 1.4f - 0.2f) * carScale * 2f
-        fill.shader = LinearGradient(
-            glossX, -carScale, glossX + carScale * 0.22f, carScale,
-            intArrayOf(0x00FFFFFF, 0x22FFFFFF, 0x00FFFFFF),
-            null,
-            Shader.TileMode.CLAMP
-        )
-        rect.set(-carScale * 0.95f, -carScale * 0.62f, carScale * 0.95f, carScale * 0.32f)
-        canvas.save()
-        canvas.clipRect(rect)
-        canvas.drawRect(rect, fill)
-        canvas.restore()
-        fill.shader = null
-        canvas.restore()
-
-        textBold.textAlign = Paint.Align.CENTER
-        textBold.textSize = r.height() * 0.062f
-        textBold.color = CREAM
-        fitFa(textBold, profile.label, r.width() - pad * 2f, textBold.textSize, r.height() * 0.044f)
-        canvas.drawText(Fa.text(profile.label), r.centerX(), r.top + r.height() * 0.43f, textBold)
-
-        val statsLeft = r.left + pad
-        val statsWidth = r.width() - pad * 2f
-        drawStatRow(canvas, "شتاب", profile.engineScale / 1.30f, statsLeft, r.top + r.height() * 0.50f, statsWidth, height * 0.010f, profile.bodyLight, height)
-        drawStatRow(canvas, "گاز", profile.gripScale / 1.18f, statsLeft, r.top + r.height() * 0.57f, statsWidth, height * 0.010f, 0xFF2AA198.toInt(), height)
-
-        val priceTop = r.top + r.height() * 0.66f
-        val priceHeight = r.height() * 0.115f
-        rect.set(r.left + pad, priceTop, r.right - pad, priceTop + priceHeight)
-        fill.shader = null
-        fill.color = when {
-            selected -> 0x33FFC857
-            owned -> 0x332BB673
-            coins >= profile.price -> 0x26FFC857
-            else -> 0x22FFFFFF
-        }
-        canvas.drawRoundRect(rect, priceHeight * 0.5f, priceHeight * 0.5f, fill)
-        stroke.strokeWidth = max(1.5f, height * 0.0018f)
-        stroke.color = when {
-            selected -> 0x88FFC857.toInt()
-            owned -> 0x662BB673
-            else -> 0x33FFFFFF
-        }
-        canvas.drawRoundRect(rect, priceHeight * 0.5f, priceHeight * 0.5f, stroke)
-
-        textBold.textAlign = Paint.Align.CENTER
-        textBold.textSize = priceHeight * 0.42f
-        when {
-            selected -> {
-                textBold.color = GOLD
-                canvas.drawText(Fa.text("سوارش شو، همین الان"), rect.centerX(), rect.centerY() + priceHeight * 0.15f, textBold)
-            }
-
-            owned -> {
-                textBold.color = MINT
-                canvas.drawText(Fa.text("مال خودته • انتخاب کن"), rect.centerX(), rect.centerY() + priceHeight * 0.15f, textBold)
-            }
-
-            else -> {
-                val affordable = coins >= profile.price
-                textBold.color = if (affordable) GOLD else 0x99CFE4F1.toInt()
-                val priceText = Fa.text(
-                    Loc.pick(
-                        "${Fa.number(profile.price)} سکه",
-                        "${Fa.number(profile.price)} coins"
-                    )
-                )
-                fitText(textBold, priceText, rect.width() - priceHeight * 0.6f, priceHeight * 0.42f, priceHeight * 0.28f)
-                canvas.drawText(priceText, rect.centerX(), rect.centerY() + priceHeight * 0.15f, textBold)
-            }
-        }
-
-        if (!owned && coins < profile.price) {
-            fill.color = 0x55000000
-            canvas.drawRoundRect(r, height * 0.022f, height * 0.022f, fill)
-            drawLock(canvas, r.centerX(), r.top + r.height() * 0.80f, r.width() * 0.10f, 0xCCCFE4F1.toInt(), height)
-        } else if (selected) {
             val pulse = 0.5f + 0.5f * sin(time * 3f)
-            stroke.strokeWidth = max(2.5f, height * 0.0042f)
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeWidth = max(2f, height * 0.0036f)
             stroke.color = Color.argb((170 + pulse * 70).toInt(), 255, 200, 87)
-            canvas.drawRoundRect(r, height * 0.022f, height * 0.022f, stroke)
-            fill.color = GOLD
-            canvas.drawCircle(r.right - r.width() * 0.12f, r.top + r.width() * 0.12f, r.width() * 0.045f, fill)
+            canvas.drawRoundRect(r, height * 0.020f, height * 0.020f, stroke)
+        } else if (!owned && coins < profile.price) {
+            fill.color = 0x55000000
+            canvas.drawRoundRect(r, height * 0.020f, height * 0.020f, fill)
+            drawLock(canvas, r.right - r.width() * 0.16f, r.top + r.height() * 0.18f, r.width() * 0.10f, 0xCCCFE4F1.toInt(), height)
         }
     }
 
@@ -1026,19 +1205,21 @@ class MenuRenderer {
         canvas: Canvas,
         data: MenuData,
         layout: MenuLayout,
+        width: Float,
         height: Float
     ) {
-        val contentRight = layout.biomeCards[0].right
-        val contentLeft = layout.tabs[0].right + height * 0.020f
-        val contentTop = layout.tabs[0].top
-        val cardWidth = (contentRight - contentLeft) * 0.30f
+        val margin = height * 0.026f
+        val contentRight = width - margin
+        val contentLeft = margin
+        val contentTop = height * 0.140f
+        val cardWidth = (contentRight - contentLeft) * 0.34f
         val cardLeft = contentRight - cardWidth
         val driverCard = RectF(cardLeft, contentTop, contentRight, contentTop + height * 0.455f)
         drawGlass(canvas, driverCard, height * 0.022f, GOLD, height)
 
-        val avatarR = height * 0.085f
+        val avatarR = height * 0.070f
         val avatarCx = driverCard.centerX()
-        val avatarCy = driverCard.top + height * 0.100f
+        val avatarCy = driverCard.top + height * 0.190f
         fill.color = 0x33FFC857
         canvas.drawCircle(avatarCx, avatarCy, avatarR * 1.16f, fill)
         fill.color = data.profile.helmet
@@ -1049,12 +1230,12 @@ class MenuRenderer {
         textBold.textSize = height * 0.040f
         textBold.color = CREAM
         fitFa(textBold, data.driverName, driverCard.width() - height * 0.06f, textBold.textSize, height * 0.027f)
-        canvas.drawText(Fa.text(data.driverName), avatarCx, driverCard.top + height * 0.235f, textBold)
+        canvas.drawText(Fa.text(data.driverName), avatarCx, driverCard.top + height * 0.305f, textBold)
 
         textMedium.textAlign = Paint.Align.CENTER
         textMedium.textSize = height * 0.026f
         textMedium.color = GOLD
-        canvas.drawText(Fa.text(rankFor(data.stats.best)), avatarCx, driverCard.top + height * 0.275f, textMedium)
+        canvas.drawText(Fa.text(rankFor(data.stats.best)), avatarCx, driverCard.top + height * 0.345f, textMedium)
 
         drawSmallButton(canvas, layout.editName, "تغییر نام", height)
 
@@ -1066,7 +1247,7 @@ class MenuRenderer {
             "${Fa.number(data.stats.runs)} runs, ${Fa.number(data.stats.totalDistance.toInt())} m of road"
         )
         fitFa(text, joined, driverCard.width() - height * 0.05f, text.textSize, height * 0.016f)
-        canvas.drawText(Fa.text(joined), driverCard.centerX(), driverCard.top + height * 0.392f, text)
+        canvas.drawText(Fa.text(joined), driverCard.centerX(), driverCard.top + height * 0.390f, text)
 
         text.textSize = height * 0.019f
         text.color = 0x66CFE4F1.toInt()
@@ -1078,7 +1259,7 @@ class MenuRenderer {
                 )
             ),
             driverCard.centerX(),
-            driverCard.top + height * 0.425f,
+            driverCard.top + height * 0.422f,
             text
         )
 
@@ -1087,7 +1268,7 @@ class MenuRenderer {
         val gridWidth = gridRight - contentLeft
         val gap = height * 0.012f
         val chipW = (gridWidth - gap) / 2f
-        val chipH = height * 0.100f
+        val chipH = height * 0.088f
         val stats = arrayOf(
             Loc.pick("بهترین مسافت", "Best distance") to Loc.pick(
                 "${Fa.number(data.stats.best.toInt())} متر",
@@ -1112,7 +1293,7 @@ class MenuRenderer {
             val col = i % 2
             val row = i / 2
             val right = if (col == 0) gridRight else gridRight - chipW - gap
-            val top = contentTop + height * 0.045f + row * (chipH + height * 0.010f)
+            val top = contentTop + height * 0.040f + row * (chipH + height * 0.010f)
             drawStatChip(
                 canvas,
                 RectF(right - chipW, top, right, top + chipH),
@@ -1123,7 +1304,7 @@ class MenuRenderer {
             )
         }
 
-        val badgesCard = RectF(cardLeft, driverCard.bottom + height * 0.018f, contentRight, contentTop + height * 0.640f)
+        val badgesCard = RectF(cardLeft, driverCard.bottom + height * 0.016f, contentRight, layout.start.top - height * 0.020f)
         drawGlass(canvas, badgesCard, height * 0.020f, MINT, height)
         textBold.textAlign = Paint.Align.RIGHT
         textBold.textSize = height * 0.026f
@@ -1218,12 +1399,14 @@ class MenuRenderer {
         canvas: Canvas,
         data: MenuData,
         layout: MenuLayout,
+        width: Float,
         height: Float,
         time: Float
     ) {
-        val contentLeft = layout.tabs[0].right + height * 0.020f
-        val contentRight = layout.biomeCards[0].right
-        val contentTop = layout.tabs[0].top
+        val margin = height * 0.026f
+        val contentLeft = margin
+        val contentRight = width - margin
+        val contentTop = height * 0.140f
         val gap = height * 0.012f
         val cellW = (contentRight - contentLeft - gap) / 2f
         val cellH = height * 0.080f
@@ -1336,18 +1519,21 @@ class MenuRenderer {
         canvas: Canvas,
         data: MenuData,
         layout: MenuLayout,
+        width: Float,
         height: Float
     ) {
-        val contentLeft = layout.tabs[0].right + height * 0.020f
-        val contentRight = layout.biomeCards[0].right
-        val contentTop = layout.tabs[0].top
+        val margin = height * 0.026f
+        val contentLeft = margin
+        val contentRight = width - margin
+        val contentTop = height * 0.140f
+        val leftColRight = contentLeft + (contentRight - contentLeft) * 0.46f
 
         textBold.textAlign = Paint.Align.RIGHT
         textBold.textSize = height * 0.030f
         textBold.color = CREAM
         canvas.drawText(
             Fa.text("صدا و کنترل"),
-            contentLeft + (contentRight - contentLeft) * 0.50f,
+            leftColRight,
             contentTop + height * 0.032f,
             textBold
         )
@@ -1603,15 +1789,17 @@ class MenuRenderer {
         canvas: Canvas,
         data: MenuData,
         layout: MenuLayout,
+        width: Float,
         height: Float,
         time: Float
     ) {
         val page = guidePages[data.guidePage.coerceIn(0, guidePages.lastIndex)]
-        val contentLeft = layout.tabs[0].right + height * 0.020f
-        val contentRight = layout.biomeCards[0].right
-        val contentTop = layout.tabs[0].top
+        val margin = height * 0.026f
+        val contentLeft = margin
+        val contentRight = width - margin
+        val contentTop = height * 0.140f
         val panelTop = contentTop + height * 0.018f
-        val panelBottom = height * 0.755f
+        val panelBottom = layout.guideNext.top - height * 0.012f
         val panel = RectF(contentLeft, panelTop, contentRight, panelBottom)
         drawGlass(canvas, panel, height * 0.024f, GOLD, height)
 
@@ -1655,8 +1843,8 @@ class MenuRenderer {
         )
         drawGuideDiagram(canvas, page.diagram, diagram, height, time)
 
-        // Page dots, centred under the start button.
-        val dotsY = layout.guideNext.centerY()
+        // Page dots sit inside the bottom edge of the guide panel.
+        val dotsY = panelBottom - height * 0.012f
         val dotGap = height * 0.020f
         val dotsWidth = dotGap * (guidePages.size - 1)
         val dotsStart = layout.start.centerX() - dotsWidth / 2f
@@ -1676,7 +1864,7 @@ class MenuRenderer {
                 )
             ),
             layout.start.centerX(),
-            layout.guideNext.top - height * 0.018f,
+            panelBottom - height * 0.032f,
             text
         )
 
@@ -1949,17 +2137,20 @@ class MenuRenderer {
     ) {
         val startTop = layout.start.top
         val message = data.message
+        val garage = data.tab == MenuTab.GARAGE
         if (message != null && data.messageLife > 0f) {
             val alpha = data.messageLife.coerceIn(0f, 1f)
             textBold.textAlign = Paint.Align.CENTER
             textBold.textSize = height * 0.025f
-            fitFa(textBold, message, width * 0.56f, height * 0.025f, height * 0.017f)
-            val messageWidth = min(width * 0.62f, textBold.measureFa(message) + height * 0.08f)
+            fitFa(textBold, message, width * 0.42f, height * 0.025f, height * 0.017f)
+            val messageWidth = min(width * 0.46f, textBold.measureFa(message) + height * 0.08f)
+            val boxTop = if (garage) height * 0.074f else startTop - height * 0.060f
+            val boxBottom = if (garage) height * 0.118f else startTop - height * 0.012f
             rect.set(
                 width / 2f - messageWidth / 2f,
-                startTop - height * 0.060f,
+                boxTop,
                 width / 2f + messageWidth / 2f,
-                startTop - height * 0.012f
+                boxBottom
             )
             fill.color = Color.argb((alpha * 210).toInt(), 10, 20, 30)
             canvas.drawRoundRect(rect, rect.height() * 0.5f, rect.height() * 0.5f, fill)
@@ -1968,13 +2159,14 @@ class MenuRenderer {
             canvas.drawRoundRect(rect, rect.height() * 0.5f, rect.height() * 0.5f, stroke)
             textBold.color = Color.argb((alpha * 255).toInt(), 255, 232, 170)
             canvas.drawText(Fa.text(message), width / 2f, rect.centerY() + height * 0.009f, textBold)
-        } else {
+        } else if (!garage) {
             val index = ((time / 8f).toInt()) % TIPS.size
             val phase = (time % 8f) / 8f
             val fade = min(phase / 0.06f, (1f - phase) / 0.06f).coerceIn(0f, 1f)
             text.textAlign = Paint.Align.CENTER
             text.textSize = height * 0.021f
             text.color = withAlpha(GOLD, (fade * 190f).toInt())
+            fitText(text, Fa.text(Loc.pick("نکته: ${TIPS[index]}", "Tip: ${Loc.translate(TIPS[index])}")), width * 0.44f, height * 0.021f, height * 0.015f)
             canvas.drawText(
                 Fa.text(Loc.pick("نکته: ${TIPS[index]}", "Tip: ${Loc.translate(TIPS[index])}")),
                 width / 2f,
@@ -1983,13 +2175,14 @@ class MenuRenderer {
             )
         }
 
+        val versionY = layout.start.bottom + (layout.tabs[0].top - layout.start.bottom) * 0.66f
         text.textAlign = Paint.Align.RIGHT
-        text.textSize = height * 0.017f
-        text.color = 0x44FFFFFF
+        text.textSize = height * 0.015f
+        text.color = 0x55FFFFFF
         canvas.drawText(
             Fa.text("RIDGE RIOT • نسخه ۱۲٫۰"),
-            width - height * 0.032f,
-            height - height * 0.012f,
+            layout.tabs.last().right,
+            versionY,
             text
         )
     }

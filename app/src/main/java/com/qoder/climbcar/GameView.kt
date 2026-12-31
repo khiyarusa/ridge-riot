@@ -32,6 +32,7 @@ import com.qoder.climbcar.game.GameWorld
 import com.qoder.climbcar.game.PlayerStats
 import com.qoder.climbcar.game.Terrain
 import com.qoder.climbcar.game.Tuning
+import com.qoder.climbcar.game.UpgradePart
 import com.qoder.climbcar.render.Fa
 import com.qoder.climbcar.render.Fonts
 import com.qoder.climbcar.render.GameRenderer
@@ -43,6 +44,7 @@ import com.qoder.climbcar.render.UiLayout
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 
 /**
  * SurfaceView game loop with a modern garage shell and the run screen.
@@ -166,6 +168,14 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     /** True only when the activity (not the player) paused a running world. */
     @Volatile
     private var autoPaused = false
+
+    @Volatile
+    private var attractWorld: GameWorld? = null
+
+    @Volatile
+    private var attractDirty = true
+
+    private var attractCrashDelay = 0f
 
     @Volatile
     private var message: String? = null
@@ -418,6 +428,32 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                     menuTime += dt
                     gas = 0f
                     brake = 0f
+                    val live = attractWorld
+                    if (attractDirty || live == null ||
+                        live.profile != selectedCar || live.biome != selectedBiome
+                    ) {
+                        val fresh = GameWorld(
+                            Terrain(seed = 2024 + selectedBiome.seedOffset, biome = selectedBiome),
+                            selectedCar,
+                            store.tuningFor(selectedCar.id)
+                        )
+                        fresh.particleScale = quality.particleScale
+                        fresh.trackLimit = quality.trackLimit
+                        fresh.startRun()
+                        attractWorld = fresh
+                        attractDirty = false
+                        attractCrashDelay = 0f
+                    } else if (live.state == GameState.RUNNING) {
+                        val ppm = h / 9.6f
+                        val demoGas = 0.62f + 0.10f * sin(menuTime * 0.85f)
+                        live.update(dt, demoGas, 0f, w / ppm, h / ppm)
+                        if (live.state != GameState.RUNNING) attractCrashDelay = 0.85f
+                    } else {
+                        attractCrashDelay -= dt
+                        if (attractCrashDelay <= 0f) {
+                            attractWorld = null
+                        }
+                    }
                 }
             }
 
@@ -450,7 +486,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                                 quality
                             )
                         } else {
-                            menuRenderer.draw(canvas!!, buildMenuData(), w, h, menuTime)
+                            val live = attractWorld
+                            menuRenderer.draw(canvas!!, buildMenuData(), w, h, menuTime, live)
                         }
                     }
                 }
@@ -586,7 +623,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             guidePage = guidePage,
             message = messageText,
             messageLife = life,
-            english = Loc.english
+            english = Loc.english,
+            tuning = store.tuningFor(selectedCar.id)
         )
     }
 
@@ -633,6 +671,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             notice = null
             runBanked = false
             pendingRewardText = null
+            attractDirty = true
             store.recordRun()
             gameRenderer.soundEnabled = soundEnabled
             gameRenderer.quality = quality
@@ -718,6 +757,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             cancelInput()
             world = null
             screen = Screen.MENU
+            attractDirty = true
             helpReset()
             viewMeters = 8f
             menuTime = 0f
@@ -988,6 +1028,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                         if (biome != selectedBiome) {
                             selectedBiome = biome
                             store.selectedBiome = biome
+                            attractDirty = true
                             sound.playClick()
                             haptics.tick(8L, 60)
                         }
@@ -1004,6 +1045,40 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             }
 
             MenuTab.GARAGE -> {
+                val upgradeIndex = layout.upgradeIndexAt(x, y)
+                if (upgradeIndex >= 0) {
+                    val part = UpgradePart.values()[upgradeIndex]
+                    val level = store.upgradeLevel(selectedCar.id, part)
+                    when {
+                        level >= part.maxLevel -> {
+                            showMessage(Loc.pick("${Loc.translate(part.label)} فول شده!", "${Loc.translate(part.label)} is maxed!"))
+                            sound.playClick()
+                        }
+                        store.purchaseUpgrade(selectedCar.id, part) -> {
+                            coins = store.coins
+                            attractDirty = true
+                            sound.playPurchase()
+                            haptics.tick(14L, 90)
+                            showMessage(
+                                Loc.pick(
+                                    "${Loc.translate(part.label)} ارتقا خورد؛ تو گاراژ ببینش!",
+                                    "${Loc.translate(part.label)} upgraded; check it in the garage!"
+                                )
+                            )
+                        }
+                        else -> {
+                            val cost = part.costFor(level)
+                            showMessage(
+                                Loc.pick(
+                                    "${Fa.number(cost - coins)} سکه کم داری، برو چند تا جمع کن",
+                                    "${Fa.number(cost - coins)} coins short. Go collect some more."
+                                )
+                            )
+                            sound.playClick()
+                        }
+                    }
+                    return
+                }
                 val carIndex = layout.carIndexAt(x, y)
                 if (carIndex >= 0) {
                     val profile = CarProfile.values()[carIndex]
@@ -1011,6 +1086,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                         if (profile != selectedCar) {
                             selectedCar = profile
                             store.selectedCar = profile
+                            attractDirty = true
                             sound.playClick()
                             haptics.tick(8L, 60)
                         }
@@ -1019,6 +1095,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                         ownedCars = store.ownedCarIds()
                         selectedCar = profile
                         store.selectedCar = profile
+                        attractDirty = true
                         sound.playPurchase()
                         haptics.tick(20L, 130)
                         val badge = claimNow()
@@ -1271,6 +1348,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 store.clearProgress()
                 selectedBiome = Biome.MEADOW
                 selectedCar = CarProfile.CORAL
+                attractDirty = true
                 achievements = Achievements.states(PlayerStats(), emptySet())
                 refreshProfile()
                 applyQuality()

@@ -164,6 +164,16 @@ object Loc {
         "متر" to "m",
         " متر" to " m",
 
+        // Garage upgrades
+        "موتور" to "Engine",
+        "تایر" to "Tyres",
+        "تعلیق" to "Suspension",
+        "باک سوخت" to "Fuel tank",
+        "فول" to "MAX",
+        "قدرت" to "Power",
+        "سوار" to "Equipped",
+        "مال خودته" to "Owned",
+
         // Settings / guide
         "صدا و کنترل" to "Sound & Controls",
         "گرافیک" to "Graphics",
