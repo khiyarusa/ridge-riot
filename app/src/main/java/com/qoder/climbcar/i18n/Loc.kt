@@ -313,6 +313,8 @@ object Loc {
         "۸۰" to "80",
 
         // Quality presets
+        "فوق‌سبک" to "Ultra Light",
+        "فوق‌سبک؛ ۲ لایه آسمان، بدون ذره و بدون سایه." to "Ultra Light: 2 sky layers, no particles and no shadows.",
         "سبک" to "Light",
         "سبک؛ آسمان ۳ لایه، بدون رد لاستیک." to "Light: 3 sky layers, no tyre marks.",
         "متعادل" to "Balanced",
