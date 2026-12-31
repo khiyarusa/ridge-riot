@@ -957,7 +957,12 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 val brakeBottom = layout.brakeTrack.bottom
                 for (index in 0 until event.pointerCount) {
                     val id = event.getPointerId(index)
-                    val encoded = zones.get(id, -1)
+                    var encoded = zones.get(id, -1)
+                    if (encoded < 0) {
+                        // A finger that starts off-track can slide into a pedal rail.
+                        assignSlider(id, event.getX(index), event.getY(index))
+                        encoded = zones.get(id, -1)
+                    }
                     if (encoded < 0) continue
                     val zone = encoded / ZONE_SCALE
                     val y = event.getY(index)

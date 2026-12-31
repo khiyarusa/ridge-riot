@@ -53,6 +53,7 @@ class HudRenderer {
         isSubpixelText = true
     }
     private val rect = RectF()
+    private val tempPathFuel = android.graphics.Path()
     private var cachedLayout: GameLayout? = null
     private var cachedLayoutWidth = -1f
     private var cachedLayoutHeight = -1f
@@ -80,6 +81,7 @@ class HudRenderer {
 
         drawPauseButton(canvas, layout.pause, height)
         drawCoinPill(canvas, world, layout, height, pad)
+        drawFuelPill(canvas, world, layout, height, pad)
         drawSpeedChip(canvas, world, height, pad)
         drawSurfaceChip(canvas, world, height, pad)
         drawDistancePanel(canvas, world, width, height, pad)
@@ -259,6 +261,74 @@ class HudRenderer {
         textBold.textSize = pillHeight * 0.46f
         fitText(textBold, coinText, pillWidth - pillHeight * 0.78f, pillHeight * 0.46f, pillHeight * 0.30f)
         canvas.drawText(coinText, right - pillHeight * 0.24f, coinY + pillHeight * 0.16f, textBold)
+    }
+
+    /** Slim tank gauge beside the coin pill; pulses amber/coral when fuel runs low. */
+    private fun drawFuelPill(
+        canvas: Canvas,
+        world: GameWorld,
+        layout: GameLayout,
+        height: Float,
+        pad: Float
+    ) {
+        val pillHeight = height * 0.072f
+        val pillWidth = height * 0.205f
+        val coinLeft = layout.pause.right + height * 0.014f
+        val left = coinLeft + height * 0.175f + height * 0.012f
+        val top = pad + (layout.pause.height() - pillHeight) * 0.5f
+        val right = left + pillWidth
+        val bottom = top + pillHeight
+        val fraction = (world.fuel / world.maxFuel).coerceIn(0f, 1f)
+        val low = fraction < 0.24f
+        val pulse = 0.5f + 0.5f * sin(world.elapsed * 7f)
+        val accent = when {
+            fraction < 0.12f -> CORAL
+            low -> GOLD
+            else -> MINT
+        }
+
+        rect.set(left, top, right, bottom)
+        fill.shader = null
+        fill.color = PANEL
+        canvas.drawRoundRect(rect, pillHeight * 0.5f, pillHeight * 0.5f, fill)
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeWidth = max(2f, height * 0.0022f)
+        stroke.color = if (low) withAlpha(CORAL, (120 + pulse * 110).toInt()) else 0x2EFFFFFF
+        canvas.drawRoundRect(rect, pillHeight * 0.5f, pillHeight * 0.5f, stroke)
+
+        val iconCx = left + pillHeight * 0.42f
+        val iconCy = rect.centerY()
+        fill.color = accent
+        tempPathFuel.reset()
+        tempPathFuel.moveTo(iconCx, iconCy - pillHeight * 0.22f)
+        tempPathFuel.quadTo(iconCx + pillHeight * 0.20f, iconCy + pillHeight * 0.04f, iconCx, iconCy + pillHeight * 0.18f)
+        tempPathFuel.quadTo(iconCx - pillHeight * 0.20f, iconCy + pillHeight * 0.04f, iconCx, iconCy - pillHeight * 0.22f)
+        tempPathFuel.close()
+        canvas.drawPath(tempPathFuel, fill)
+
+        val barLeft = left + pillHeight * 0.74f
+        val barRight = right - pillHeight * 0.58f
+        val barTop = top + pillHeight * 0.34f
+        val barHeight = pillHeight * 0.26f
+        rect.set(barLeft, barTop, barRight, barTop + barHeight)
+        fill.color = 0x55394B58
+        canvas.drawRoundRect(rect, barHeight * 0.5f, barHeight * 0.5f, fill)
+        if (fraction > 0.01f) {
+            rect.set(barLeft, barTop, barLeft + (barRight - barLeft) * fraction, barTop + barHeight)
+            fill.color = accent
+            canvas.drawRoundRect(rect, barHeight * 0.5f, barHeight * 0.5f, fill)
+        }
+        textBold.textAlign = Paint.Align.RIGHT
+        textBold.textSize = pillHeight * 0.30f
+        textBold.color = if (low) accent else 0xFFE8F2F8.toInt()
+        val fuelText = Fa.text(
+            Loc.pick(
+                "${Fa.number((fraction * 100f).toInt())}٪",
+                "${Fa.number((fraction * 100f).toInt())}%"
+            )
+        )
+        fitText(textBold, fuelText, barRight - barLeft, pillHeight * 0.30f, pillHeight * 0.20f)
+        canvas.drawText(fuelText, barRight, bottom - pillHeight * 0.22f, textBold)
     }
 
     private fun drawSpeedChip(canvas: Canvas, world: GameWorld, height: Float, pad: Float) {
