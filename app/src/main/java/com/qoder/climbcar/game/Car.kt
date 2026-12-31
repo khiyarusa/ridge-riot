@@ -676,11 +676,40 @@ class Car(
         longitudinalAccel = 0f
     }
 
-    /** Safety clamp for crash settling: never let the wreck sink through the terrain. */
-    fun clampCrashedAboveTerrain() {
-        val ground = terrain.surfaceY(x)
-        val clearance = 0.46f
-        if (y > ground - clearance) y = ground - clearance
+    /**
+     * Place a crashed wreck on the terrain surface without ever letting any
+     * body corner or wheel sink through the ground.  The highest allowed centre
+     * (largest y) is the tightest of every contact-point constraint, so one
+     * point ends up exactly touching the ground.
+     */
+    fun clampCrashedAboveTerrain(forceDrop: Boolean = false) {
+        val c = cos(angle)
+        val s = sin(angle)
+        var maxAllowedY = Float.MAX_VALUE
+        var i = 0
+        while (i < BODY_POINTS.size) {
+            val lx = BODY_POINTS[i]
+            val ly = BODY_POINTS[i + 1]
+            val offsetX = lx * c - ly * s
+            val offsetY = lx * s + ly * c
+            val px = x + offsetX
+            val bound = terrain.surfaceY(px) - offsetY
+            if (bound < maxAllowedY) maxAllowedY = bound
+            i += 2
+        }
+        // Wheel circles must also stay above the ground.
+        for (wheel in 0..1) {
+            val lx = if (wheel == 0) -profile.rearAxle else profile.frontAxle
+            val offsetX = lx * c - WHEEL_Y * s
+            val offsetY = lx * s + WHEEL_Y * c
+            val bound = terrain.surfaceY(x + offsetX) - offsetY - WHEEL_RADIUS
+            if (bound < maxAllowedY) maxAllowedY = bound
+        }
+        if (forceDrop) {
+            y = maxAllowedY
+        } else if (y > maxAllowedY) {
+            y = maxAllowedY
+        }
     }
 
     /** True once every body/wheel point is resting on or above the terrain surface. */

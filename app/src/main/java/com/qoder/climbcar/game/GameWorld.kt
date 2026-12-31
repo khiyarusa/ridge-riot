@@ -342,8 +342,8 @@ class GameWorld(
                 val resting = !car.isAirborne &&
                     car.speed < 0.55f && abs(car.angularVelocity) < 0.7f &&
                     car.restOnTerrain()
-                if ((resting && crashSettleTime > 0.12f) || crashSettleTime > 3.0f) {
-                    car.clampCrashedAboveTerrain()
+                if ((resting && crashSettleTime > 0.12f) || crashSettleTime > 2.4f) {
+                    car.clampCrashedAboveTerrain(forceDrop = crashSettleTime > 2.4f)
                     car.haltAfterCrash()
                     crashSettled = true
                 }
