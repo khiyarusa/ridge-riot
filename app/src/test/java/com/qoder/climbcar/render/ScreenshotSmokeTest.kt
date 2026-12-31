@@ -400,6 +400,38 @@ class ScreenshotSmokeTest {
     }
 
     @Test
+    fun rendersStage06GhostAndStatsGraphsFaEn() {
+        val outDir = File(System.getProperty("ridge.screenshot.dir") ?: "build/screenshots")
+        val w = 1280
+        val h = 720
+        for (locale in listOf("fa", "en")) {
+            val english = locale == "en"
+            val live = readyWorld(Biome.MEADOW)
+            drive(live, 2.2f, 0.66f)
+            val ghost = live.finishGhost(live.distance)
+            val replay = readyWorld(Biome.MEADOW)
+            replay.ghostRun = ghost
+            drive(replay, 1.3f, 0.62f)
+            save(render(locale, w, h) { drawRun(it, replay, w, h, 0.62f) }
+                .let { Shot("$locale-ghost-run-${w}x$h", it.bitmap) }, outDir)
+
+            val base = menuData(MenuTab.PROFILE, english)
+            val data = base.copy(
+                history = listOf(88f, 142f, 205f, 190f, 286f, 340f, 322f, 428f),
+                leaderboard = listOf(
+                    Triple("meadow/endless/coral", 428f, true),
+                    Triple("desert/stage/rally", 365f, true),
+                    Triple("snow/coinrush/mint", 210f, false)
+                )
+            )
+            val attract = attractWorld(data, 2.4f)
+            save(render(locale, w, h) { canvas ->
+                MenuRenderer().draw(canvas, data, w.toFloat(), h.toFloat(), 3.4f, attract)
+            }.let { Shot("$locale-profile-graph-${w}x$h", it.bitmap) }, outDir)
+        }
+    }
+
+    @Test
     fun rendersStage05ModePillsFaEn() {
         val outDir = File(System.getProperty("ridge.screenshot.dir") ?: "build/screenshots")
         val w = 1280

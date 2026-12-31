@@ -75,7 +75,9 @@ data class MenuData(
     val driverCosmetics: DriverCosmetics = DriverCosmetics(),
     val mode: GameMode = GameMode.ENDLESS,
     val weekly: DailySnapshot? = null,
-    val stageStars: Int = 0
+    val stageStars: Int = 0,
+    val history: List<Float> = emptyList(),
+    val leaderboard: List<Triple<String, Float, Boolean>> = emptyList()
 )
 
 /**
@@ -2018,6 +2020,7 @@ class MenuRenderer {
 
         val badgesCard = RectF(cardLeft, driverCard.bottom + height * 0.016f, contentRight, layout.start.top - height * 0.020f)
         drawGlass(canvas, badgesCard, height * 0.020f, MINT, height)
+        drawHistoryGraph(canvas, data.history, RectF(badgesCard.left + height * 0.022f, badgesCard.top + height * 0.052f, badgesCard.right - height * 0.022f, badgesCard.top + height * 0.122f), height)
         textBold.textAlign = Paint.Align.RIGHT
         textBold.textSize = height * 0.026f
         textBold.color = CREAM
@@ -2072,6 +2075,55 @@ class MenuRenderer {
             text
         )
     }
+
+    private fun drawHistoryGraph(canvas: Canvas, history: List<Float>, r: RectF, height: Float) {
+        if (r.width() <= 4f || r.height() <= 4f) return
+        fill.shader = null
+        fill.color = 0x22000000
+        canvas.drawRoundRect(r, height * 0.012f, height * 0.012f, fill)
+        if (history.size < 2) {
+            text.textAlign = Paint.Align.CENTER
+            text.textSize = r.height() * 0.34f
+            text.color = 0x66CFE4F1.toInt()
+            canvas.drawText(Fa.text(Loc.pick("نمودار دورها بعد از چند سفری پر می‌شه", "Run graph fills after a few trips")), r.centerX(), r.centerY() + r.height() * 0.12f, text)
+            return
+        }
+        val maxV = history.maxOrNull()?.coerceAtLeast(1f) ?: 1f
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeCap = Paint.Cap.ROUND
+        stroke.strokeJoin = Paint.Join.ROUND
+        stroke.strokeWidth = max(1.8f, height * 0.003f)
+        stroke.color = 0x66FFC857.toInt()
+        tempPath.reset()
+        history.forEachIndexed { i, value ->
+            val x = r.left + r.width() * i / (history.size - 1).coerceAtLeast(1)
+            val y = r.bottom - r.height() * (value / maxV).coerceIn(0f, 1f)
+            if (i == 0) tempPath.moveTo(x, y) else tempPath.lineTo(x, y)
+        }
+        canvas.drawPath(tempPath, stroke)
+        stroke.strokeWidth = max(1f, height * 0.0015f)
+        stroke.color = 0x33FFC857
+        for (i in 1..3) {
+            val gy = r.top + r.height() * i / 4f
+            canvas.drawLine(r.left, gy, r.right, gy, stroke)
+        }
+        val last = history.last()
+        fill.color = GOLD
+        val lx = r.right
+        val ly = r.bottom - r.height() * (last / maxV).coerceIn(0f, 1f)
+        canvas.drawCircle(lx, ly, max(2.5f, height * 0.005f), fill)
+        val bestLine = dataBestLabel(history)
+        textBold.textAlign = Paint.Align.LEFT
+        textBold.textSize = r.height() * 0.30f
+        textBold.color = 0xCCFFC857.toInt()
+        canvas.drawText(Fa.text(bestLine), r.left + height * 0.010f, r.top + r.height() * 0.30f, textBold)
+    }
+
+    private fun dataBestLabel(history: List<Float>): String =
+        Loc.pick(
+            "نمودار ${history.size} دور • بهترین ${history.maxOrNull()?.toInt() ?: 0} متر",
+            "${history.size}-run graph • best ${history.maxOrNull()?.toInt() ?: 0} m"
+        )
 
     private fun drawSmallButton(canvas: Canvas, r: RectF, label: String, height: Float) {
         fill.color = 0x1FFFFFFF

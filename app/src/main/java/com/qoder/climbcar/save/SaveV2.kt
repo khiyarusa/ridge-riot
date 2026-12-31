@@ -44,7 +44,13 @@ data class SaveData(
     var cupTrophies: Int = 0,
     var weeklyWeek: Long = Long.MIN_VALUE,
     var weeklyBest: Float = 0f,
-    var weeklyClaimed: Boolean = false
+    var weeklyClaimed: Boolean = false,
+    /** "biome/mode/car" -> best distance; local leaderboard. */
+    var records: MutableMap<String, Float> = mutableMapOf(),
+    /** "biome/mode/car" -> checksummed GhostCodec string. */
+    var ghosts: MutableMap<String, String> = mutableMapOf(),
+    /** Last 20 run distances for the profile stats graph. */
+    var history: MutableList<Float> = mutableListOf()
 )
 
 /**
@@ -101,6 +107,11 @@ object SaveCodec {
         entries["weekly_week"] = data.weeklyWeek.toString()
         entries["weekly_best"] = data.weeklyBest.toString()
         entries["weekly_claimed"] = data.weeklyClaimed.toString()
+        entries["records"] = data.records.entries.sortedBy { it.key }
+            .joinToString(";") { "${it.key}:${it.value}" }
+        entries["ghosts"] = data.ghosts.entries.sortedBy { it.key }
+            .joinToString(";") { "${it.key}=${it.value}" }
+        entries["history"] = data.history.takeLast(20).joinToString(",") { it.toString() }
         val body = buildString {
             append(MAGIC).append('\n')
             for ((k, v) in entries) {
@@ -183,7 +194,19 @@ object SaveCodec {
                 cupTrophies = map["cup_trophies"]?.toInt()?.coerceAtLeast(0) ?: 0,
                 weeklyWeek = map["weekly_week"]?.toLong() ?: Long.MIN_VALUE,
                 weeklyBest = map["weekly_best"]?.toFloat() ?: 0f,
-                weeklyClaimed = map["weekly_claimed"]?.toBooleanStrictOrNull() ?: false
+                weeklyClaimed = map["weekly_claimed"]?.toBooleanStrictOrNull() ?: false,
+                records = map["records"]?.split(';')?.mapNotNull { entry ->
+                    val at = entry.lastIndexOf(':')
+                    if (at <= 0) return@mapNotNull null
+                    val value = entry.substring(at + 1).toFloatOrNull() ?: return@mapNotNull null
+                    entry.substring(0, at) to value
+                }?.toMap()?.toMutableMap() ?: mutableMapOf(),
+                ghosts = map["ghosts"]?.split(';')?.mapNotNull { entry ->
+                    val at = entry.indexOf('=')
+                    if (at <= 0) return@mapNotNull null
+                    entry.substring(0, at) to entry.substring(at + 1)
+                }?.toMap()?.toMutableMap() ?: mutableMapOf(),
+                history = csv(map["history"]).mapNotNull { it.toFloatOrNull() }.takeLast(20).toMutableList()
             )
         } catch (_: Exception) {
             null

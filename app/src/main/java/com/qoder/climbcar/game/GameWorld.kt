@@ -211,6 +211,10 @@ class GameWorld(
 
     var listener: GameListener? = null
 
+    private val ghostRecorder = GhostRecorder(terrain.seed, terrain.biome.id, mode.id, profile.id)
+    /** Best ghost to replay beside the live run (recorded locally, offline). */
+    var ghostRun: GhostRun? = null
+
     val coins: List<Coin> = terrain.coinSpots.mapIndexed { index, spot ->
         Coin(spot.x, spot.y, (index * 0.618f) % 1f)
     }
@@ -283,12 +287,17 @@ class GameWorld(
         crashSettleTime = 0f
         runGoals.reset()
         goalTier = 0
+        ghostRecorder.reset()
         crashAt = -10f
         state = GameState.RUNNING
         snapCamera()
     }
 
     fun restart() = startRun()
+
+    fun finishGhost(distance: Float): GhostRun = ghostRecorder.finish(distance)
+
+    fun ghostPoseAt(time: Float): GhostFrame? = ghostRun?.poseAt(time)
 
     fun pause() {
         if (state != GameState.PAUSED) {
@@ -419,6 +428,7 @@ class GameWorld(
 
         if (state != GameState.RUNNING) return
 
+        ghostRecorder.capture(elapsed, car.x, car.y, car.angle, gas, brake)
         collectCoins()
         collectFuelCans()
         collectNitroCans()

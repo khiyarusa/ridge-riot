@@ -233,6 +233,7 @@ class GameRenderer {
         drawFuelCans(canvas, world, left, right)
         drawCrates(canvas, world)
         drawParticles(canvas, world)
+        drawGhost(canvas, world)
         carArtist.draw(
             canvas,
             world.car,
@@ -1910,6 +1911,47 @@ class GameRenderer {
                 tempPath.close()
                 canvas.drawPath(tempPath, fill)
             }
+        }
+    }
+
+    /** Semi-transparent replay ghost drawn from the locally recorded best run. */
+    private fun drawGhost(canvas: Canvas, world: GameWorld) {
+        val pose = world.ghostPoseAt(world.elapsed) ?: return
+        val detail = quality.detailScale
+        canvas.save()
+        canvas.translate(pose.x, pose.y)
+        canvas.rotate(pose.angle * 180f / PI.toFloat())
+        fill.shader = null
+        // Soft cyan aura + ghost chassis.
+        fill.color = 0x339BE7FF
+        canvas.drawOval(-1.18f, -0.58f, 1.18f, 0.48f, fill)
+        fill.color = 0x889BE7FF.toInt()
+        rect.set(-0.92f, -0.34f, 0.94f, 0.30f)
+        canvas.drawRoundRect(rect, 0.16f, 0.16f, fill)
+        fill.color = 0x557CFFD8.toInt()
+        rect.set(-0.42f, -0.60f, 0.34f, -0.26f)
+        canvas.drawRoundRect(rect, 0.12f, 0.12f, fill)
+        fill.color = 0xCCB9F4FF.toInt()
+        canvas.drawCircle(-world.profile.rearAxle, 0.37f, 0.30f, fill)
+        canvas.drawCircle(world.profile.frontAxle, 0.37f, 0.30f, fill)
+        fill.color = 0x9910202B.toInt()
+        canvas.drawCircle(-world.profile.rearAxle, 0.37f, 0.12f, fill)
+        canvas.drawCircle(world.profile.frontAxle, 0.37f, 0.12f, fill)
+        if (detail > 0.8f) {
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeWidth = 0.045f
+            stroke.color = 0xCC9BE7FF.toInt()
+            rect.set(-0.86f, -0.30f, 0.88f, 0.26f)
+            canvas.drawRoundRect(rect, 0.14f, 0.14f, stroke)
+        }
+        canvas.restore()
+        // Replay tag above the ghost only while close to the camera.
+        if (pose.x in world.cameraX - 2f..world.cameraX + 22f) {
+            fill.color = 0xCC071018.toInt()
+            rect.set(pose.x - 0.48f, pose.y - 1.45f, pose.x + 0.48f, pose.y - 1.12f)
+            canvas.drawRoundRect(rect, 0.12f, 0.12f, fill)
+            fill.color = 0xFF9BE7FF.toInt()
+            canvas.drawCircle(pose.x - 0.34f, pose.y - 1.285f, 0.055f, fill)
         }
     }
 

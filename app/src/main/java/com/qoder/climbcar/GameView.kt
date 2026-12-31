@@ -28,6 +28,7 @@ import com.qoder.climbcar.game.Cosmetics
 import com.qoder.climbcar.game.DecalStyle
 import com.qoder.climbcar.game.DriverCosmetics
 import com.qoder.climbcar.game.GameMode
+import com.qoder.climbcar.game.GhostRun
 import com.qoder.climbcar.game.ModeRules
 import com.qoder.climbcar.game.Weekly
 import com.qoder.climbcar.game.HelmetStyle
@@ -670,7 +671,9 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             driverCosmetics = store.driverCosmetics,
             mode = selectedMode,
             weekly = weekly,
-            stageStars = stageStars
+            stageStars = stageStars,
+            history = store.history(),
+            leaderboard = store.leaderboard(5)
         )
     }
 
@@ -713,6 +716,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         newWorld.listener = listener
         newWorld.particleScale = quality.particleScale
         newWorld.trackLimit = quality.trackLimit
+        newWorld.ghostRun = store.ghostFor(selectedBiome, selectedMode, selectedCar.id)
         newWorld.startRun()
 
         synchronized(worldLock) {
@@ -834,13 +838,18 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         runBanked = true
         val distance = max(0f, current.distance)
         store.recordBest(distance)
+        val ghostRun = current.finishGhost(distance)
         store.recordRunEnd(
             distance = distance,
             airTime = current.totalAirTime,
             jumps = current.jumpCount,
             flips = current.flipCount,
             topSpeedKmh = current.topSpeedKmh,
-            crashed = crashed
+            crashed = crashed,
+            biome = current.biome,
+            mode = selectedMode,
+            carId = selectedCar.id,
+            ghost = ghostRun
         )
         val newly = store.claimAchievements()
         val dailyResult = store.recordDailyRun(

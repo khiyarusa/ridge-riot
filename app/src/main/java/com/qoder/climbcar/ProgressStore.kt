@@ -9,6 +9,8 @@ import com.qoder.climbcar.game.CarProfile
 import com.qoder.climbcar.game.Cosmetics
 import com.qoder.climbcar.game.DriverCosmetics
 import com.qoder.climbcar.game.GameMode
+import com.qoder.climbcar.game.GhostCodec
+import com.qoder.climbcar.game.GhostRun
 import com.qoder.climbcar.game.Weekly
 import com.qoder.climbcar.game.Daily
 import com.qoder.climbcar.game.DailyChallenge
@@ -382,15 +384,59 @@ class ProgressStore(context: Context) {
         jumps: Int,
         flips: Int,
         topSpeedKmh: Float,
-        crashed: Boolean
-    ) {
+        crashed: Boolean,
+        biome: Biome = selectedBiome,
+        mode: GameMode = selectedMode,
+        carId: String = selectedCar.id,
+        ghost: GhostRun? = null
+    ): Boolean {
         data.totalDistance += max(0f, distance)
         data.totalAirTime += max(0f, airTime)
         data.totalJumps += max(0, jumps)
         data.totalFlips += max(0, flips)
         data.totalCrashes += if (crashed) 1 else 0
         data.topSpeedRecord = max(data.topSpeedRecord, topSpeedKmh)
+        data.history.add(max(0f, distance))
+        while (data.history.size > 20) data.history.removeAt(0)
+        val key = recordKey(biome, mode, carId)
+        val improved = distance > (data.records[key] ?: -1f)
+        if (improved) {
+            data.records[key] = distance
+            if (ghost != null) data.ghosts[key] = GhostCodec.encode(ghost)
+        }
         persist()
+        return improved
+    }
+
+    fun recordKey(biome: Biome, mode: GameMode, carId: String): String = "${biome.id}/${mode.id}/$carId"
+
+    fun bestRecord(biome: Biome, mode: GameMode, carId: String): Float =
+        data.records[recordKey(biome, mode, carId)] ?: 0f
+
+    fun ghostFor(biome: Biome, mode: GameMode, carId: String): GhostRun? =
+        GhostCodec.decode(data.ghosts[recordKey(biome, mode, carId)])
+
+    /** Local leaderboards sorted by distance, highest first. */
+    fun leaderboard(limit: Int = 10): List<Triple<String, Float, Boolean>> =
+        data.records.entries
+            .sortedByDescending { it.value }
+            .take(limit)
+            .map { Triple(it.key, it.value, data.ghosts.containsKey(it.key)) }
+
+    fun history(): List<Float> = data.history.toList()
+
+    /** Export a stored ghost as a share code (null when no ghost exists). */
+    fun exportGhost(biome: Biome, mode: GameMode, carId: String): String? =
+        data.ghosts[recordKey(biome, mode, carId)]
+
+    /** Import a share code; verifies checksum and stores it for the matching key. */
+    fun importGhost(code: String): GhostRun? {
+        val run = GhostCodec.decode(code.trim()) ?: return null
+        val key = recordKey(Biome.byId(run.biomeId), GameMode.byId(run.modeId), run.carId)
+        data.ghosts[key] = GhostCodec.encode(run)
+        if (run.distance > (data.records[key] ?: 0f)) data.records[key] = run.distance
+        persist()
+        return run
     }
 
     fun playerStats(): PlayerStats = PlayerStats(
@@ -519,6 +565,9 @@ class ProgressStore(context: Context) {
         data.weeklyWeek = fresh.weeklyWeek
         data.weeklyBest = fresh.weeklyBest
         data.weeklyClaimed = fresh.weeklyClaimed
+        data.records = fresh.records
+        data.ghosts = fresh.ghosts
+        data.history = fresh.history
         persist()
     }
 
