@@ -26,6 +26,19 @@ import kotlin.math.sin
  */
 class CarArtist {
 
+    companion object {
+        /**
+         * Extra body pitch layered on top of the rigid-body angle (radians).
+         * Negative lifts the nose (acceleration squat), positive dips it (brake
+         * dive). Deterministic and pure so tests can verify the sign.
+         */
+        fun visualLeanRadians(car: Car): Float = (
+            (car.brakeInput - car.throttle) * 0.020f +
+                car.bodyPitch * 0.055f +
+                (car.longitudinalAccel * -0.0022f).coerceIn(-0.030f, 0.030f)
+            ).coerceIn(-0.095f, 0.095f)
+    }
+
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -268,13 +281,10 @@ class CarArtist {
         val rearY = Car.WHEEL_Y - car.rearCompression * 0.68f
         val frontY = Car.WHEEL_Y - car.frontCompression * 0.68f
 
-        // Body attitude: throttle lifts the nose, braking dips it, and a big
-        // compression difference adds a little extra lean so the suspension reads.
-        val lean = (
-            (car.throttle - car.brakeInput) * 0.020f +
-                car.bodyPitch * 0.055f +
-                (car.longitudinalAccel * -0.0022f).coerceIn(-0.030f, 0.030f)
-            ).coerceIn(-0.095f, 0.095f)
+        // Body attitude: gas squats the rear / lifts the nose, braking dips the
+        // nose, and the per-wheel compression difference adds lean. Positive
+        // canvas rotation is nose-down in y-down screen coordinates.
+        val lean = visualLeanRadians(car)
 
         // Suspension upgrades visibly lift the chassis relative to the wheels.
         canvas.save()

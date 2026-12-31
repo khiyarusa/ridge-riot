@@ -1817,9 +1817,9 @@ class GameRenderer {
 
     private fun drawParticles(canvas: Canvas, world: GameWorld) {
         val dust = when (world.terrain.biome) {
-            Biome.MEADOW -> 0xFFC9A77A.toInt()
-            Biome.DESERT -> 0xFFD9B37A.toInt()
-            Biome.SNOW -> 0xFFE8F4FF.toInt()
+            Biome.MEADOW -> 0xFFE0C49C.toInt()
+            Biome.DESERT -> 0xFFEAD0A4.toInt()
+            Biome.SNOW -> 0xFFF2F8FF.toInt()
         }
         val detail = quality.detailScale
         for (particle in world.particles) {
@@ -1902,9 +1902,9 @@ class GameRenderer {
                     canvas.drawCircle(particle.x, particle.y, particle.size * 2.9f, particlePaint)
                     particlePaint.color = withAlpha(dust, (alpha * 58).toInt())
                     canvas.drawCircle(particle.x, particle.y, particle.size * 1.9f, particlePaint)
-                    particlePaint.color = withAlpha(dust, (alpha * 112).toInt())
+                    particlePaint.color = withAlpha(dust, (alpha * 150).toInt())
                     canvas.drawCircle(particle.x, particle.y, particle.size * 1.05f, particlePaint)
-                    particlePaint.color = withAlpha(Atmosphere.lighten(dust, 0.35f), (alpha * 132).toInt())
+                    particlePaint.color = withAlpha(Atmosphere.lighten(dust, 0.42f), (alpha * 175).toInt())
                     canvas.drawCircle(
                         particle.x - particle.size * 0.30f,
                         particle.y - particle.size * 0.32f,

@@ -3,10 +3,14 @@ package com.qoder.climbcar.render
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Shader
 import com.qoder.climbcar.game.Achievements
 import com.qoder.climbcar.game.Biome
 import com.qoder.climbcar.game.Car
 import com.qoder.climbcar.game.CarProfile
+import com.qoder.climbcar.game.CrashCause
 import com.qoder.climbcar.game.Daily
 import com.qoder.climbcar.game.DailySnapshot
 import com.qoder.climbcar.game.GameState
@@ -25,6 +29,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.io.FileOutputStream
+import kotlin.math.atan
 
 /**
  * Headless screenshot smoke gate (Robolectric native graphics, real Android Canvas).
@@ -170,6 +175,35 @@ class ScreenshotSmokeTest {
         )
     }
 
+    /** Close-up proof of the production CarArtist: panels, reflections, tread, driver, coil-overs. */
+    private fun drawCarDetail(canvas: Canvas, w: Int, h: Int) {
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        paint.shader = LinearGradient(
+            0f, 0f, 0f, h.toFloat(),
+            intArrayOf(0xFF131E28.toInt(), 0xFF24323B.toInt(), 0xFF0B1117.toInt()),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
+        paint.shader = null
+        val terrain = Terrain(2024, Biome.MEADOW)
+        val car = Car(terrain, 4f, profile = CarProfile.MIDNIGHT)
+        repeat(90) { car.update(1f / 120f, 0f, 0f) }
+        val scale = h * 0.44f
+        canvas.save()
+        canvas.translate(w * 0.5f - car.x * scale, h * 0.56f - car.y * scale)
+        canvas.scale(scale, scale)
+        // Floor line under the car.
+        paint.color = 0xFF1A242C.toInt()
+        canvas.drawRect(car.x - 3f, terrain.surfaceY(car.x), car.x + 3f, terrain.surfaceY(car.x) + 0.45f, paint)
+        CarArtist().draw(
+            canvas, car, terrain, CarProfile.MIDNIGHT,
+            showShadow = true, braking = false, detail = 1.45f, time = 1.2f,
+            tuning = Tuning(engine = 2, tires = 2, suspension = 2, fuel = 1)
+        )
+        canvas.restore()
+    }
+
     private fun save(shot: Shot, outDir: File) {
         outDir.mkdirs()
         val file = File(outDir, "${shot.name}.png")
@@ -230,7 +264,19 @@ class ScreenshotSmokeTest {
                 save(render(locale, w, h) { drawRun(it, featherDesert, w, h, 0.42f) }
                     .let { Shot("$locale-run-desert-feather-${w}x$h", it.bitmap) }, outDir)
 
+                // Third route: snow course with its own surface mix and weather.
+                val snow = readyWorld(Biome.SNOW)
+                drive(snow, 5.2f)
+                assertEquals("$locale snow drive should stay running", GameState.RUNNING, snow.state)
+                save(render(locale, w, h) { drawRun(it, snow, w, h) }
+                    .let { Shot("$locale-run-snow-day-${w}x$h", it.bitmap) }, outDir)
+
                 if (w == 1280) {
+                    val snow = readyWorld(Biome.SNOW)
+                    drive(snow, 4.6f)
+                    save(render(locale, w, h) { drawRun(it, snow, w, h) }
+                        .let { Shot("$locale-run-snow-${w}x$h", it.bitmap) }, outDir)
+
                     val air = readyWorld(Biome.MEADOW)
                     air.car.teleport(97f, air.terrain.surfaceY(97f) - 5.2f, 0.18f, 12f, -1.2f)
                     air.update(1f / 120f, 0.8f, 0f, 18f, 8f)
@@ -251,8 +297,13 @@ class ScreenshotSmokeTest {
                         crashed.update(1f / 120f, 0f, 0f, 18f, 8f)
                         guard++
                     }
+                    assertEquals("$locale crash should end run", GameState.CRASHED, crashed.state)
+                    assertEquals("$locale crash cause should be roof impact", CrashCause.ROOF, crashed.crashCause)
                     save(render(locale, w, h) { drawRun(it, crashed, w, h, 0f) }
                         .let { Shot("$locale-run-end-${w}x$h", it.bitmap) }, outDir)
+
+                    save(render(locale, w, h) { drawCarDetail(it, w, h) }
+                        .let { Shot("$locale-car-detail-${w}x$h", it.bitmap) }, outDir)
                 }
             }
         }
@@ -393,9 +444,160 @@ class ScreenshotSmokeTest {
                 "$locale gameplay gif is static",
                 countDiff(gameFirst!!, gameLast!!) > 8_000
             )
+
+            // Second uphill clip: full throttle on the steep face for visible
+            // wheelspin, dust plume and suspension chatter.
+            val highWorld = GameWorld(Terrain(2024, Biome.MEADOW), CarProfile.MIDNIGHT)
+            highWorld.startRun()
+            highWorld.car.teleport(
+                225f,
+                highWorld.terrain.surfaceY(225f) - Car.WHEEL_Y - Car.WHEEL_RADIUS,
+                0f, 4f, 0f
+            )
+            val highDir = File(outDir, "$locale-uphill-high")
+            var highFirst: Bitmap? = null
+            var highLast: Bitmap? = null
+            var maxSlip = 0f
+            for (f in 0 until frames) {
+                for (step in 0 until 2) {
+                    if (highWorld.state == GameState.RUNNING) {
+                        highWorld.update(1f / 20f, 1f, 0f, 18f, 8f)
+                        maxSlip = maxOf(maxSlip, highWorld.car.rearSlipSpeed, highWorld.car.frontSlipSpeed)
+                    }
+                }
+                val shot = render(locale, w, h) { canvas ->
+                    game.draw(
+                        canvas, highWorld, w.toFloat(), h.toFloat(), 1f, 0f, 8.4f,
+                        null, null, QualityLevel.HIGH
+                    )
+                }.bitmap
+                if (f == 0) highFirst = shot else if (f == frames - 1) highLast = shot
+                saveFrame(shot, File(highDir, "%02d.png".format(f)))
+            }
+            assertTrue("$locale high throttle should spin/dust (maxSlip=$maxSlip)", maxSlip > 2.0f)
+            assertTrue("$locale high-throttle gif is static", countDiff(highFirst!!, highLast!!) > 8_000)
+            assertTrue(
+                "$locale high-throttle clip should stay on the hill (x=${highWorld.car.x} slope=${highWorld.terrain.slopeAt(highWorld.car.x)})",
+                highWorld.car.x > 235f && !highWorld.car.crashed
+            )
         }
         assertTrue("gif frames missing", File(outDir, "fa-menu/${frames - 1}.png").isFile())
         assertTrue("gif frames missing", File(outDir, "en-gameplay/${frames - 1}.png").isFile())
+    }
+
+    @Test
+    fun rendersUphillLowHighAndParallaxGifs() {
+        val outDir = File(System.getProperty("ridge.gif.dir") ?: "build/gif-frames")
+        val w = 640
+        val h = 360
+        val frames = 30
+        val x = 232f
+        val slope = Terrain(2024, Biome.MEADOW).slopeAt(x)
+        assertTrue("demo hill must be uphill: $slope", slope < -0.2f)
+
+        fun uphillWorld(): GameWorld {
+            val world = GameWorld(Terrain(2024, Biome.MEADOW), CarProfile.MIDNIGHT)
+            world.startRun()
+            val ang = atan(world.terrain.slopeAt(x)).toFloat()
+            world.car.teleport(
+                x, world.terrain.surfaceY(x) - Car.WHEEL_Y - Car.WHEEL_RADIUS - 0.02f,
+                ang, 0f, 0f
+            )
+            world.snapCameraToCar()
+            return world
+        }
+
+        var lowEmit = 0
+        var highEmit = 0
+        var lowSlip = 0f
+        var highSlip = 0f
+        var lowFinalX = x
+        var highFinalX = x
+        for (locale in listOf("fa", "en")) {
+            val low = uphillWorld()
+            val high = uphillWorld()
+            val lowDir = File(outDir, "$locale-uphill-low")
+            val highDir = File(outDir, "$locale-uphill-high")
+            var lowFirst: Bitmap? = null
+            var lowLast: Bitmap? = null
+            var highFirst: Bitmap? = null
+            var highLast: Bitmap? = null
+            val lowSeen = HashSet<com.qoder.climbcar.game.Particle>()
+            val highSeen = HashSet<com.qoder.climbcar.game.Particle>()
+            val renderer = GameRenderer()
+            for (f in 0 until frames) {
+                val gas = 0.35f
+                repeat(2) { if (low.state == GameState.RUNNING) low.update(1f / 20f, gas, 0f, 18f, 8f) }
+                lowSlip = maxOf(lowSlip, low.car.rearSlipSpeed, low.car.frontSlipSpeed)
+                for (p in low.particles) if (p.kind == GameWorld.KIND_DUST || p.kind == GameWorld.KIND_PEBBLE || p.kind == GameWorld.KIND_GRASS) lowSeen.add(p)
+                val lowShot = render(locale, w, h) { canvas ->
+                    renderer.draw(canvas, low, w.toFloat(), h.toFloat(), gas, 0f, 8.4f, null, null, QualityLevel.HIGH)
+                }.bitmap
+                if (f == 0) lowFirst = lowShot else if (f == frames - 1) lowLast = lowShot
+                saveFrame(lowShot, File(lowDir, "%02d.png".format(f)))
+
+                repeat(2) { if (high.state == GameState.RUNNING) high.update(1f / 20f, 1f, 0f, 18f, 8f) }
+                highSlip = maxOf(highSlip, high.car.rearSlipSpeed, high.car.frontSlipSpeed)
+                for (p in high.particles) if (p.kind == GameWorld.KIND_DUST || p.kind == GameWorld.KIND_PEBBLE || p.kind == GameWorld.KIND_GRASS) highSeen.add(p)
+                val highShot = render(locale, w, h) { canvas ->
+                    renderer.draw(canvas, high, w.toFloat(), h.toFloat(), 1f, 0f, 8.4f, null, null, QualityLevel.HIGH)
+                }.bitmap
+                if (f == 0) highFirst = highShot else if (f == frames - 1) highLast = highShot
+                saveFrame(highShot, File(highDir, "%02d.png".format(f)))
+            }
+            if (locale == "en") {
+                lowEmit = lowSeen.size
+                highEmit = highSeen.size
+            }
+            lowFinalX = low.car.x
+            highFinalX = high.car.x
+            assertEquals("$locale low throttle demo should survive", GameState.RUNNING, low.state)
+            assertEquals("$locale high throttle demo should survive", GameState.RUNNING, high.state)
+            assertTrue("$locale low/high gifs static", countDiff(lowFirst!!, lowLast!!) > 5_000 &&
+                countDiff(highFirst!!, highLast!!) > 5_000)
+        }
+        println(
+            "GIF_EVIDENCE uphill slope=%.2f low_gas=35%% low_dx=%.2f low_slip=%.2f low_dust=%d | ".format(
+                slope, lowFinalX - x, lowSlip, lowEmit
+            ) + "high_gas=100%% high_dx=%.2f high_slip=%.2f high_dust=%d".format(
+                highFinalX - x, highSlip, highEmit
+            )
+        )
+        assertTrue("low gas should hold or roll back gently: dx=${lowFinalX - x}", lowFinalX - x in -2.5f..0.2f)
+        assertTrue("high gas should climb: dx=${highFinalX - x}", highFinalX > x + 0.5f)
+        assertTrue("low throttle stays gripping: $lowSlip", lowSlip < 2f)
+        assertTrue("high throttle wheelspins: $highSlip", highSlip > 6f)
+        assertTrue("high wheelspin has visibly more dust particles: $highEmit vs $lowEmit", highEmit > lowEmit * 2)
+
+        // Dedicated clean parallax proof from the production Backdrop + Foreground.
+        val parDir = File(outDir, "en-parallax")
+        val backdrop = Backdrop()
+        val foreground = Foreground()
+        var parFirst: Bitmap? = null
+        var parLast: Bitmap? = null
+        val travel = 12f
+        for (f in 0 until frames) {
+            val cameraX = travel * f / (frames - 1)
+            val shot = render("en", w, h) { canvas ->
+                backdrop.drawSky(
+                    canvas, Biome.MEADOW, w.toFloat(), h.toFloat(), 0.6f, cameraX,
+                    5, 1f
+                )
+                foreground.draw(
+                    canvas, Biome.MEADOW, w.toFloat(), h.toFloat(), 0.6f, cameraX, 1f
+                )
+            }.bitmap
+            if (f == 0) parFirst = shot else if (f == frames - 1) parLast = shot
+            saveFrame(shot, File(parDir, "%02d.png".format(f)))
+        }
+        val far = Backdrop.ridgeParallaxPx(travel, w.toFloat(), 0, 5)
+        val mid = Backdrop.ridgeParallaxPx(travel, w.toFloat(), 2, 5)
+        val near = Backdrop.ridgeParallaxPx(travel, w.toFloat(), 4, 5)
+        println(
+            "GIF_EVIDENCE parallax travel=%.0fm far=%.1fpx mid=%.1fpx near=%.1fpx".format(travel, far, mid, near)
+        )
+        assertTrue("parallax gif is static", countDiff(parFirst!!, parLast!!) > 8_000)
+        assertTrue("three parallax speeds must differ", far < mid && mid < near)
     }
 
     private fun saveFrame(bitmap: Bitmap, file: File) {

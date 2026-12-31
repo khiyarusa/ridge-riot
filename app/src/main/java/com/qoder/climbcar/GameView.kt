@@ -567,8 +567,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 if (world.state == GameState.RUNNING && world.airTime > 0.24f) {
                     showCoach(
                         Loc.pick(
-                            "تو هوا فرمان نداری؛ گاز و ترمز فقط چرخ رو می‌چرخونن",
-                            "No steering in the air; throttle and brake only spin the wheels"
+                            "تو هوا گاز دماغه را بالا و ترمز پایین می‌آورد؛ آروم تنظیم کن",
+                            "In the air gas pitches nose-up and brake nose-down; feather it"
                         ),
                         4.2f
                     )
@@ -582,8 +582,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 ) {
                     showCoach(
                         Loc.pick(
-                            "زاویه صاف قبل از پرش = فرود نرم. تو هوا کاری دستت نیست.",
-                            "Level before the jump = soft landing. You can't fix it mid-air."
+                            "تو هوا با گاز و ترمز زاویه را تنظیم کن؛ سقف یا دماغه اول = داغون.",
+                            "Use gas/brake to adjust air angle; roof or nose first = wrecked."
                         ),
                         4.2f
                     )

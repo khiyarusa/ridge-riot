@@ -27,6 +27,19 @@ import kotlin.math.sin
  */
 class Backdrop {
 
+    companion object {
+        /** Horizontal world-space pan of a ridge layer for a camera move. */
+        fun ridgeParallax(cameraX: Float, layer: Int, layers: Int): Float {
+            if (layers <= 1) return 0f
+            val depth = layer.toFloat() / (layers - 1).toFloat()
+            return cameraX * (0.010f + depth * 0.075f)
+        }
+
+        /** Same pan expressed in screen pixels for a given viewport width. */
+        fun ridgeParallaxPx(cameraX: Float, width: Float, layer: Int, layers: Int): Float =
+            ridgeParallax(cameraX, layer, layers) * width / 6.2f
+    }
+
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -485,7 +498,7 @@ class Backdrop {
             val depth = layer.toFloat() / (layers - 1).coerceAtLeast(1).toFloat()
             // Stronger near-layer parallax turns the ride into real depth instead
             // of a flat painted wall.
-            val parallax = cameraX * (0.010f + depth * 0.075f)
+            val parallax = ridgeParallax(cameraX, layer, layers)
             val baseY = horizon - height * (0.145f - depth * 0.150f)
             val amplitude = height * (0.170f - depth * 0.058f)
             val frequency = 0.72f + depth * 1.05f
