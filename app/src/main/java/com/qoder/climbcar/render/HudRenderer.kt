@@ -5,20 +5,22 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import com.qoder.climbcar.game.Controls
 import com.qoder.climbcar.game.DriveMath
 import com.qoder.climbcar.game.GameState
 import com.qoder.climbcar.game.GameWorld
 import com.qoder.climbcar.i18n.Loc
 import java.util.Locale
 import kotlin.math.abs
-import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
  * Minimal in-run HUD: one compact top strip (pause, speed + fuel, distance +
- * record) and two translucent round hold pedals in the bottom corners.  The
+ * record) and two compact vertical analogue sliders (gas bottom-right, brake
+ * bottom-left) with a fill level, thumb handle and percent readout.  The
  * air-control chip appears only while the car is actually airborne, so the
  * driving scene always owns the screen.
  */
@@ -77,7 +79,8 @@ class HudRenderer {
         width: Float,
         height: Float,
         gas: Float,
-        brake: Float
+        brake: Float,
+        pedalExponent: Float = Controls.DEFAULT_EXPONENT
     ) {
         ensureFonts()
         val layout = gameLayout(width, height)
@@ -92,17 +95,17 @@ class HudRenderer {
         }
 
         if (running) {
-            drawPedal(
+            drawSlider(
                 canvas, layout.brakeTrack, brake, height,
                 label = Loc.pick("ترمز", "BRAKE"),
                 accent = CORAL,
-                isGas = false
+                exponent = pedalExponent
             )
-            drawPedal(
+            drawSlider(
                 canvas, layout.gasTrack, gas, height,
                 label = Loc.pick("گاز", "GAS"),
                 accent = MINT,
-                isGas = true
+                exponent = pedalExponent
             )
         }
     }
@@ -371,116 +374,147 @@ class HudRenderer {
         canvas.drawCircle(markerX, gaugeY, chipH * 0.075f, fill)
     }
 
-    // -------------------------------------------------------------- pedals
+    // -------------------------------------------------------------- sliders
 
     /**
-     * Round translucent hold pedal.  Pressing scales the disc, lights the outer
-     * ring, fills a progress arc with the smoothed throttle/brake and sends a
-     * soft ripple outward; the thumb gets instant feedback without covering the
-     * terrain with tall rails.
+     * Compact vertical analogue slider: translucent rail, fill level that tracks
+     * the exact toe value, a thumb that grows and glows under pressure, a small
+     * percent readout pill and a tiny corner label.  Its geometry stays in the
+     * bottom corner so it never covers the car or the terrain centre.
      */
-    private fun drawPedal(
+    private fun drawSlider(
         canvas: Canvas,
         box: RectF,
         rawValue: Float,
         height: Float,
         label: String,
         accent: Int,
-        isGas: Boolean
+        exponent: Float
     ) {
         val value = rawValue.coerceIn(0f, 1f)
-        val pressed = value > 0.02f
+        val travel = Controls.travelFraction(value, exponent)
+        val pressed = value > 0.015f
         val cx = box.centerX()
-        val cy = box.centerY()
-        val baseRadius = box.width() * 0.5f
-        val scale = 1f + value * 0.050f
-        val radius = baseRadius * scale
+        val railW = min(box.width() * 0.42f, height * 0.042f)
+        val railLeft = cx - railW / 2f
+        val railRight = cx + railW / 2f
+        val railTop = box.top
+        val railBottom = box.bottom
+        val railRadius = railW / 2f
+        val thumbY = railBottom - (railBottom - railTop) * travel
 
         fill.shader = null
-        // Soft shadow keeps the disc legible over bright grass and dark soil.
-        fill.color = 0x55000000
-        canvas.drawCircle(cx + height * 0.004f, cy + height * 0.007f, radius, fill)
 
-        // Translucent glass body.
-        fill.color = 0xA6071018.toInt()
-        canvas.drawCircle(cx, cy, radius, fill)
+        // Soft shadow behind the rail keeps it legible over bright grass and sand.
+        fill.color = 0x44000000
+        rect.set(railLeft + height * 0.003f, railTop + height * 0.006f, railRight + height * 0.003f, railBottom + height * 0.006f)
+        canvas.drawRoundRect(rect, railRadius, railRadius, fill)
 
-        // Accent tint grows with pressure so the press is visible in a glance.
-        fill.color = withAlpha(accent, (0x26 + value * 0x55).toInt())
-        canvas.drawCircle(cx, cy, radius * 0.88f, fill)
-
-        // Top gloss crescent.
-        fill.color = 0x22FFFFFF
-        rect.set(cx - radius * 0.66f, cy - radius * 0.78f, cx + radius * 0.66f, cy - radius * 0.18f)
-        canvas.drawOval(rect, fill)
-
-        // Outer ring + press ripple.
+        // Translucent glass track.
+        fill.color = 0x9E0B141C.toInt()
+        rect.set(railLeft, railTop, railRight, railBottom)
+        canvas.drawRoundRect(rect, railRadius, railRadius, fill)
+        fill.color = 0x10FFFFFF
+        rect.set(railLeft + railW * 0.18f, railTop + railRadius * 0.4f, railLeft + railW * 0.42f, railBottom - railRadius * 0.4f)
+        canvas.drawRoundRect(rect, railW * 0.12f, railW * 0.12f, fill)
         stroke.style = Paint.Style.STROKE
-        stroke.strokeCap = Paint.Cap.ROUND
-        stroke.strokeWidth = max(2f, height * 0.0038f)
-        stroke.color = withAlpha(accent, (0x88 + value * 0x66).toInt())
-        canvas.drawCircle(cx, cy, radius, stroke)
+        stroke.strokeWidth = max(1.5f, height * 0.0020f)
+        stroke.color = withAlpha(accent, (0x55 + value * 0x55).toInt())
+        rect.set(railLeft, railTop, railRight, railBottom)
+        canvas.drawRoundRect(rect, railRadius, railRadius, stroke)
+
+        // Subtle 25 / 50 / 75 % notches so feathering around 10-40 % reads clearly.
+        stroke.strokeWidth = max(1.2f, height * 0.0014f)
+        stroke.color = 0x44FFFFFF
+        val notchInset = railW * 0.30f
+        for (i in 1..3) {
+            val ny = railBottom - (railBottom - railTop) * (i / 4f)
+            canvas.drawLine(railLeft + notchInset, ny, railLeft + railW * 0.52f, ny, stroke)
+        }
+
+        // Fill level rises from the bottom to the thumb.
+        val inset = max(1.5f, railW * 0.085f)
+        val fillTop = thumbY.coerceIn(railTop + inset, railBottom - inset)
+        if (value > 0.004f) {
+            rect.set(railLeft + inset, fillTop, railRight - inset, railBottom - inset)
+            fill.color = withAlpha(accent, (0x88 + value * 0x66).toInt().coerceAtMost(0xFF))
+            canvas.drawRoundRect(rect, railRadius - inset, railRadius - inset, fill)
+            fill.color = 0x30FFFFFF
+            rect.set(railLeft + inset, fillTop, railLeft + railW * 0.42f, railBottom - inset)
+            canvas.drawRoundRect(rect, railW * 0.14f, railW * 0.14f, fill)
+        }
+
+        // Thumb handle: horizontal capsule that pops and glows with pressure.
+        val press = min(1f, value * 5f)
+        val thumbW = railW * (1.70f + press * 0.14f)
+        val thumbH = max(height * 0.028f, railW * 0.82f) * (1f + press * 0.08f)
+        val thumbLeft = cx - thumbW / 2f
+        val thumbRight = cx + thumbW / 2f
+        val thumbTop = (thumbY - thumbH / 2f).coerceIn(railTop - thumbH * 0.35f, railBottom - thumbH * 0.65f)
+        val thumbBottom = thumbTop + thumbH
         if (pressed) {
-            val ripple = (value * 0.16f + 0.015f * sin(value * 12f))
-            stroke.strokeWidth = max(2f, height * 0.0030f)
-            stroke.color = withAlpha(accent, ((1f - value * 0.55f) * 0x66).toInt())
-            canvas.drawCircle(cx, cy, radius * (1f + ripple), stroke)
+            fill.color = withAlpha(accent, (40 + press * 70).toInt())
+            rect.set(thumbLeft - height * 0.006f - press * height * 0.004f, thumbTop - height * 0.006f - press * height * 0.004f, thumbRight + height * 0.006f + press * height * 0.004f, thumbBottom + height * 0.006f + press * height * 0.004f)
+            canvas.drawRoundRect(rect, thumbH * 0.7f, thumbH * 0.7f, fill)
         }
+        fill.color = 0x55000000
+        rect.set(thumbLeft + height * 0.002f, thumbTop + height * 0.005f, thumbRight + height * 0.002f, thumbBottom + height * 0.005f)
+        canvas.drawRoundRect(rect, thumbH * 0.5f, thumbH * 0.5f, fill)
+        fill.color = 0xF2101C26.toInt()
+        rect.set(thumbLeft, thumbTop, thumbRight, thumbBottom)
+        canvas.drawRoundRect(rect, thumbH * 0.5f, thumbH * 0.5f, fill)
+        fill.color = withAlpha(accent, (0x66 + press * 0x66).toInt())
+        rect.set(thumbLeft + thumbW * 0.10f, thumbTop + thumbH * 0.14f, thumbRight - thumbW * 0.10f, thumbTop + thumbH * 0.58f)
+        canvas.drawRoundRect(rect, thumbH * 0.28f, thumbH * 0.28f, fill)
+        stroke.strokeWidth = max(1.8f, height * 0.0026f)
+        stroke.color = blendColor(accent, 0xFFFFFFFF.toInt(), 0.15f + press * 0.35f)
+        rect.set(thumbLeft, thumbTop, thumbRight, thumbBottom)
+        canvas.drawRoundRect(rect, thumbH * 0.5f, thumbH * 0.5f, stroke)
+        // Three tiny grip lines inside the thumb.
+        stroke.strokeWidth = max(1.2f, height * 0.0017f)
+        stroke.color = withAlpha(0xFFF4F8FB.toInt(), (150 + press * 90).toInt())
+        val gripGap = thumbW * 0.14f
+        canvas.drawLine(cx - gripGap, thumbY - thumbH * 0.12f, cx - gripGap, thumbY + thumbH * 0.12f, stroke)
+        canvas.drawLine(cx, thumbY - thumbH * 0.15f, cx, thumbY + thumbH * 0.15f, stroke)
+        canvas.drawLine(cx + gripGap, thumbY - thumbH * 0.12f, cx + gripGap, thumbY + thumbH * 0.12f, stroke)
 
-        // Value arc around the outer edge.
-        val arcRadius = radius * 0.86f
-        arcRect.set(cx - arcRadius, cy - arcRadius, cx + arcRadius, cy + arcRadius)
-        stroke.strokeWidth = max(3f, height * 0.008f)
-        stroke.color = 0x33FFFFFF
-        canvas.drawArc(arcRect, 0f, 360f, false, stroke)
-        if (value > 0.01f) {
-            stroke.color = accent
-            canvas.drawArc(arcRect, -90f, 360f * value, false, stroke)
+        // Small percent readout pill above the rail.
+        val pillW = min(box.width() * 0.96f, height * 0.116f)
+        val pillH = height * 0.046f
+        val pillTop = railTop - pillH - height * 0.014f
+        val pillLeft = cx - pillW / 2f
+        val pillRight = cx + pillW / 2f
+        rect.set(pillLeft, pillTop, pillRight, pillTop + pillH)
+        fill.color = if (pressed) withAlpha(accent, 0x44) else 0xAA0B141C.toInt()
+        canvas.drawRoundRect(rect, pillH * 0.5f, pillH * 0.5f, fill)
+        fill.color = 0x9E0B141C.toInt()
+        if (pressed) {
+            // Keep the dark glass base so the percentage stays high contrast.
+            canvas.drawRoundRect(rect, pillH * 0.5f, pillH * 0.5f, fill)
+            fill.color = withAlpha(accent, (30 + press * 50).toInt())
+            canvas.drawRoundRect(rect, pillH * 0.5f, pillH * 0.5f, fill)
         }
+        stroke.strokeWidth = max(1.5f, height * 0.0020f)
+        stroke.color = withAlpha(if (pressed) accent else 0xFFFFFFFF.toInt(), if (pressed) 0xCC else 0x44)
+        canvas.drawRoundRect(rect, pillH * 0.5f, pillH * 0.5f, stroke)
 
-        // Icon + label.
-        val iconCy = cy - radius * 0.20f
-        val labelY = cy + radius * 0.48f
-        if (isGas) {
-            // Twin upward chevrons: obvious "go".
-            stroke.strokeWidth = max(3f, radius * 0.10f)
-            stroke.color = blendColor(accent, 0xFFFFFFFF.toInt(), 0.25f + value * 0.45f)
-            val w = radius * 0.30f
-            val h = radius * 0.16f
-            path.reset()
-            path.moveTo(cx - w, iconCy + h * 0.25f)
-            path.lineTo(cx, iconCy - h * 0.65f)
-            path.lineTo(cx + w, iconCy + h * 0.25f)
-            canvas.drawPath(path, stroke)
-            path.reset()
-            path.moveTo(cx - w, iconCy + h * 1.15f)
-            path.lineTo(cx, iconCy + h * 0.25f)
-            path.lineTo(cx + w, iconCy + h * 1.15f)
-            canvas.drawPath(path, stroke)
-        } else {
-            // Octagonal stop ring with a solid core: "brake".
-            val oct = radius * 0.26f
-            path.reset()
-            for (i in 0 until 8) {
-                val a = (i * 45f + 22.5f) * Math.PI.toFloat() / 180f
-                val px = cx + cos(a) * oct
-                val py = iconCy + sin(a) * oct
-                if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
-            }
-            path.close()
-            stroke.strokeWidth = max(3f, radius * 0.10f)
-            stroke.color = blendColor(accent, 0xFFFFFFFF.toInt(), 0.25f + value * 0.45f)
-            canvas.drawPath(path, stroke)
-            fill.color = blendColor(accent, 0xFFFFFFFF.toInt(), 0.20f + value * 0.40f)
-            canvas.drawCircle(cx, iconCy, radius * 0.10f, fill)
-        }
-
+        val percent = (value * 100f).roundToInt().coerceIn(0, 100)
+        val percentText = Fa.text(
+            Loc.pick("${Fa.number(percent)}٪", "${Fa.number(percent)}%")
+        )
         textBold.textAlign = Paint.Align.CENTER
-        textBold.textSize = radius * 0.34f
-        textBold.color = blendColor(0xFFF4F8FB.toInt(), accent, 0.20f + value * 0.45f)
-        val shown = Fa.text(label)
-        fitText(textBold, shown, radius * 1.28f, radius * 0.34f, radius * 0.22f)
-        canvas.drawText(shown, cx, labelY, textBold)
+        textBold.textSize = pillH * 0.58f
+        textBold.color = if (pressed) blendColor(0xFFF4F8FB.toInt(), accent, 0.35f + press * 0.25f) else 0xCCE8F2F8.toInt()
+        fitText(textBold, percentText, pillW - pillH * 0.35f, pillH * 0.58f, pillH * 0.36f)
+        canvas.drawText(percentText, cx, pillTop + pillH * 0.68f, textBold)
+
+        // Tiny corner label above the readout (never vertical).
+        val shownLabel = Fa.text(label)
+        textBold.textAlign = Paint.Align.CENTER
+        textBold.textSize = height * 0.0185f
+        textBold.color = blendColor(0xAAE8F2F8.toInt(), accent, 0.35f + value * 0.45f)
+        fitText(textBold, shownLabel, box.width() * 1.05f, height * 0.0185f, height * 0.0135f)
+        canvas.drawText(shownLabel, cx, pillTop - height * 0.010f, textBold)
     }
 
     // ------------------------------------------------------------- helpers

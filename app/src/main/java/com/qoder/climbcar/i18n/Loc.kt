@@ -184,9 +184,9 @@ object Loc {
         "موتور، برخورد، سکه و رابط" to "Engine, crashes, coins and UI",
         "لرزش" to "Haptics",
         "بازخورد لمسی ماشین" to "Tactile car feedback",
-        "حساسیت پدال گاز و ترمز" to "Pedal response",
+        "منحنی پدال گاز و ترمز" to "Pedal curve",
         "نرم" to "Soft",
-        "کشش آرام" to "Gentle ramp",
+        "شروع آرام" to "Gentle low end",
         "عادی" to "Normal",
         "تعادل" to "Balanced",
         "تیز" to "Sharp",
@@ -199,15 +199,15 @@ object Loc {
         "خودکار" to "Auto",
         "تغییر گرافیک همون لحظه اعمال می‌شه." to "Graphics changes apply immediately.",
         "قدم اول" to "Step one",
-        "گاز و ترمز، دو پدال گرد" to "Throttle and brake, two round pedals",
-        "دکمه گاز پایین-راست و ترمز پایین-چپ؛ هر کدوم رو نگه داری، همون‌جا فشار می‌خوره." to
-            "Gas sits bottom-right, brake bottom-left; hold one and it bites right away.",
-        "انگشتت رو روی دکمه بذار و نگه دار؛ هرچی بیشتر نگه داری، گاز یا ترمز محکم‌تر می‌شه." to
-            "Rest your thumb on a button and hold; the longer you hold, the harder it bites.",
+        "گاز و ترمز، دو اسلایدر کناری" to "Throttle and brake, two corner sliders",
+        "اسلایدر گاز پایین-راست و ترمز پایین-چپه؛ انگشتت رو بکش بالا تا همون مقدار دقیق بمونه." to
+            "Gas slider sits bottom-right, brake bottom-left; drag up and hold to set an exact amount.",
+        "انگشتت رو روی دستگیره نگه دار؛ همون مقدار ثابت می‌مونه و با ول کردن آروم برمی‌گرده صفر." to
+            "Hold the thumb at a spot and that exact value stays put; let go and it springs back to zero.",
         "دو انگشت با هم اوکیه؛ گاز و ترمز هم‌زمان هم آزاده." to
             "Two thumbs are fine; gas and brake work together.",
-        "حساسیت پدال رو از تنظیمات عوض کن؛ اول عادی رو امتحان کن." to
-            "Change pedal response in Settings; try Normal first.",
+        "منحنی پدال رو از تنظیمات عوض کن؛ اول عادی رو امتحان کن." to
+            "Change the pedal curve in Settings; try Normal first.",
         "قدم دوم" to "Step two",
         "تو هوا، فرمان دست تو نیست" to "In the air, you are not steering",
         "وقتی هر چهار چرخ از زمین جدا بشن، کنترل ماشین تمومه." to "Once all four wheels leave the ground, your control is done.",
@@ -280,8 +280,8 @@ object Loc {
 
         // Tips
         "تو هوا هیچ فرمانی نداری؛ فقط زاویه و سرعتت مهمه." to "No steering in the air; only angle and speed matter.",
-        "قبل از رمپ گاز رو تا ته باز کن؛ تو هوا فقط دعا کن." to "Open the throttle before the ramp; in the air you just hope.",
-        "گاز و ترمز دو دکمه گردن؛ نگه‌شون دار، ول نکن." to "Gas and brake are round pedals; hold them, don't tap.",
+        "قبل از رمپ گاز رو محکم بده؛ تو هوا فقط دعا کن." to "Give it strong throttle before the ramp; in the air you just hope.",
+        "گاز و ترمز دو اسلایدرن؛ مقدار کم رو نگه دار، ول نکن." to "Gas and brake are sliders; hold a small amount and don't let go.",
         "ترمز روی شن و برف دیر می‌گیره؛ زودتر بکوب روش." to "Brakes bite late on sand and snow; get on them earlier.",
         "دنده خودکاره، ولی RPM رو ببین؛ تو دور درست گاز بده." to "Gears are automatic, but watch RPM; feed throttle in the right band.",
         "هر ۱۰۰ متر سکه می‌ده. برو یه ماشین شاخ بخر." to "Every 100 m pays coins. Go buy a cooler car.",
@@ -295,7 +295,7 @@ object Loc {
         "دیوانه" to "Maniac",
 
         // Coach / notices
-        "دکمه سبز گاز رو پایین-راست نگه دار، داداش" to "Hold the round green gas pedal, mate",
+        "اسلایدر سبز گاز رو پایین-راست آروم بکش بالا، داداش" to "Slide the green gas slider up a little, mate",
         "تو هوا فرمان نداری؛ گاز و ترمز فقط چرخ رو می‌چرخونن" to "No steering in the air; throttle and brake only spin the wheels",
         "زاویه صاف قبل از پرش = فرود نرم. تو هوا کاری دستت نیست." to "Level before the jump = soft landing. You can't fix it mid-air."
     )

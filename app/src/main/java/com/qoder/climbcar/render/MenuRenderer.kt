@@ -13,6 +13,7 @@ import com.qoder.climbcar.i18n.Loc
 import com.qoder.climbcar.game.Biome
 import com.qoder.climbcar.game.Car
 import com.qoder.climbcar.game.CarProfile
+import com.qoder.climbcar.game.Controls
 import com.qoder.climbcar.game.DailySnapshot
 import com.qoder.climbcar.game.GameWorld
 import com.qoder.climbcar.game.PlayerStats
@@ -82,8 +83,8 @@ class MenuRenderer {
 
         val TIPS = arrayOf(
             "تو هوا هیچ فرمانی نداری؛ فقط زاویه و سرعتت مهمه.",
-            "قبل از رمپ گاز رو تا ته باز کن؛ تو هوا فقط دعا کن.",
-            "گاز و ترمز دو دکمه گردن؛ نگه‌شون دار، ول نکن.",
+            "قبل از رمپ گاز رو محکم بده؛ تو هوا فقط دعا کن.",
+            "گاز و ترمز دو اسلایدرن؛ مقدار کم رو نگه دار، ول نکن.",
             "ترمز روی شن و برف دیر می‌گیره؛ زودتر بکوب روش.",
             "دنده خودکاره، ولی RPM رو ببین؛ تو دور درست گاز بده.",
             "هر ۱۰۰ متر سکه می‌ده. برو یه ماشین شاخ بخر.",
@@ -1755,12 +1756,12 @@ class MenuRenderer {
         text.textSize = height * 0.021f
         text.color = 0x99CFE4F1.toInt()
         canvas.drawText(
-            Fa.text("حساسیت پدال گاز و ترمز"),
+            Fa.text("منحنی پدال گاز و ترمز"),
             layout.sensitivityChips.last().right,
             layout.sensitivityChips[0].top - height * 0.018f,
             text
         )
-        val sensitivities = arrayOf("نرم" to "کشش آرام", "عادی" to "تعادل", "تیز" to "واکنش سریع")
+        val sensitivities = arrayOf("نرم" to "شروع آرام", "عادی" to "تعادل", "تیز" to "واکنش سریع")
         layout.sensitivityChips.forEachIndexed { index, chip ->
             val selected = index == data.sensitivityIndex
             fill.color = if (selected) 0x33FFC857 else 0x0DFFFFFF
@@ -1932,12 +1933,12 @@ class MenuRenderer {
     private val guidePages = listOf(
         GuidePage(
             kicker = "قدم اول",
-            title = "گاز و ترمز، دو پدال گرد",
+            title = "گاز و ترمز، دو اسلایدر کناری",
             lines = listOf(
-                "دکمه گاز پایین-راست و ترمز پایین-چپ؛ هر کدوم رو نگه داری، همون‌جا فشار می‌خوره.",
-                "انگشتت رو روی دکمه بذار و نگه دار؛ هرچی بیشتر نگه داری، گاز یا ترمز محکم‌تر می‌شه.",
+                "اسلایدر گاز پایین-راست و ترمز پایین-چپه؛ انگشتت رو بکش بالا تا همون مقدار دقیق بمونه.",
+                "انگشتت رو روی دستگیره نگه دار؛ همون مقدار ثابت می‌مونه و با ول کردن آروم برمی‌گرده صفر.",
                 "دو انگشت با هم اوکیه؛ گاز و ترمز هم‌زمان هم آزاده.",
-                "حساسیت پدال رو از تنظیمات عوض کن؛ اول عادی رو امتحان کن."
+                "منحنی پدال رو از تنظیمات عوض کن؛ اول عادی رو امتحان کن."
             ),
             diagram = 0
         ),
@@ -2089,34 +2090,39 @@ class MenuRenderer {
             0 -> {
                 fill.color = 0x0DFFFFFF
                 canvas.drawRoundRect(r, height * 0.020f, height * 0.020f, fill)
-                val pedalR = min(r.width(), r.height()) * 0.30f
-                val pedalY = r.centerY() - height * 0.010f
-                val brakeCx = r.left + pedalR + height * 0.030f
-                val gasCx = r.right - pedalR - height * 0.030f
+                val trackH = r.height() * 0.58f
+                val trackW = r.width() * 0.16f
+                val trackTop = r.top + r.height() * 0.18f
+                val brakeRect = RectF(
+                    r.left + r.width() * 0.24f - trackW / 2f,
+                    trackTop,
+                    r.left + r.width() * 0.24f + trackW / 2f,
+                    trackTop + trackH
+                )
+                val gasRect = RectF(
+                    r.right - r.width() * 0.24f - trackW / 2f,
+                    trackTop,
+                    r.right - r.width() * 0.24f + trackW / 2f,
+                    trackTop + trackH
+                )
 
-                // Brake and gas discs; gas pulses as if held to show press feedback.
-                val gasPress = 0.55f + 0.45f * sin(time * 2.2f)
-                drawGuidePedal(canvas, brakeCx, pedalY, pedalR, 0.25f, CORAL, height)
-                drawGuidePedal(canvas, gasCx, pedalY, pedalR, gasPress, 0xFF66BB6A.toInt(), height)
+                // Brake holds a light 25 %; gas feathers around 35-45 %.
+                val gasPress = 0.36f + 0.10f * (0.5f + 0.5f * sin(time * 2.2f))
+                drawGuideSlider(canvas, brakeRect, 0.25f, CORAL, height, "ترمز")
+                drawGuideSlider(canvas, gasRect, gasPress, 0xFF66BB6A.toInt(), height, "گاز")
 
-                textBold.textAlign = Paint.Align.CENTER
-                textBold.textSize = height * 0.019f
-                textBold.color = 0xCCCFE4F1.toInt()
-                canvas.drawText(Fa.text("ترمز"), brakeCx, r.bottom - r.height() * 0.065f, textBold)
-                canvas.drawText(Fa.text("گاز"), gasCx, r.bottom - r.height() * 0.065f, textBold)
-
-                // Thumb pressing the gas pedal with a soft tap ripple.
-                val fingerX = gasCx + sin(time * 1.4f) * height * 0.004f
-                val fingerY = pedalY + pedalR * 0.18f
-                val ripple = (gasPress * 0.35f)
+                // Thumb pressing the gas thumb with a soft tap ripple.
+                val gasTravel = Controls.travelFraction(gasPress)
+                val thumbY = gasRect.bottom - gasRect.height() * gasTravel
+                val fingerX = gasRect.centerX() + sin(time * 1.4f) * height * 0.004f
                 stroke.strokeWidth = max(1.5f, height * 0.002f)
-                stroke.color = withAlpha(0xFF66BB6A.toInt(), (120 * (1f - ripple)).toInt())
-                canvas.drawCircle(gasCx, pedalY, pedalR * (1.05f + ripple), stroke)
+                stroke.color = withAlpha(0xFF66BB6A.toInt(), 140)
+                canvas.drawCircle(gasRect.centerX(), thumbY, height * 0.024f, stroke)
                 fill.color = 0x55FFFFFF
-                canvas.drawCircle(fingerX, fingerY, height * 0.015f, fill)
+                canvas.drawCircle(fingerX, thumbY, height * 0.011f, fill)
                 stroke.strokeWidth = max(1.5f, height * 0.002f)
                 stroke.color = 0xCCFFFFFF.toInt()
-                canvas.drawCircle(fingerX, fingerY, height * 0.015f, stroke)
+                canvas.drawCircle(fingerX, thumbY, height * 0.011f, stroke)
             }
 
             1 -> {
@@ -2243,39 +2249,48 @@ class MenuRenderer {
         }
     }
 
-    private fun drawGuidePedal(
+    private fun drawGuideSlider(
         canvas: Canvas,
-        cx: Float,
-        cy: Float,
-        radius: Float,
+        r: RectF,
         value: Float,
         accent: Int,
-        height: Float
+        height: Float,
+        label: String
     ) {
+        val clamped = value.coerceIn(0f, 1f)
+        val travel = Controls.travelFraction(clamped)
+        val radius = r.width() * 0.5f
         fill.shader = null
-        fill.color = 0xA6071018.toInt()
-        canvas.drawCircle(cx, cy, radius * (1f + value * 0.05f), fill)
-        fill.color = withAlpha(accent, (0x30 + value * 0x55).toInt())
-        canvas.drawCircle(cx, cy, radius * 0.86f, fill)
+        fill.color = 0xAA0B141C.toInt()
+        canvas.drawRoundRect(r, radius, radius, fill)
         stroke.style = Paint.Style.STROKE
         stroke.strokeCap = Paint.Cap.ROUND
-        stroke.strokeWidth = max(1.5f, height * 0.003f)
+        stroke.strokeWidth = max(1.5f, height * 0.002f)
         stroke.color = withAlpha(accent, 0xCC)
-        canvas.drawCircle(cx, cy, radius, stroke)
-        val arcR = radius * 0.84f
-        rect.set(cx - arcR, cy - arcR, cx + arcR, cy + arcR)
-        stroke.strokeWidth = max(2f, height * 0.005f)
-        stroke.color = 0x33FFFFFF
-        canvas.drawArc(rect, 0f, 360f, false, stroke)
+        canvas.drawRoundRect(r, radius, radius, stroke)
+
+        val thumbY = r.bottom - r.height() * travel
+        val inset = r.width() * 0.16f
+        rect.set(r.left + inset, thumbY, r.right - inset, r.bottom - inset)
+        fill.color = withAlpha(accent, 0xBB)
+        canvas.drawRoundRect(rect, radius, radius, fill)
+
+        val thumbW = r.width() * 1.65f
+        val thumbH = max(height * 0.018f, r.width() * 0.72f)
+        rect.set(r.centerX() - thumbW / 2f, thumbY - thumbH / 2f, r.centerX() + thumbW / 2f, thumbY + thumbH / 2f)
+        fill.color = 0xF2101C26.toInt()
+        canvas.drawRoundRect(rect, thumbH * 0.5f, thumbH * 0.5f, fill)
         stroke.color = accent
-        canvas.drawArc(rect, -90f, 360f * value.coerceIn(0f, 1f), false, stroke)
-        fill.color = blendColor(accent, 0xFFFFFFFF.toInt(), 0.35f)
-        if (value > 0.01f) {
-            textBold.textAlign = Paint.Align.CENTER
-            textBold.textSize = radius * 0.42f
-            textBold.color = 0xEEFFFFFF.toInt()
-            canvas.drawText(Fa.text("↑"), cx, cy + radius * 0.15f, textBold)
-        }
+        canvas.drawRoundRect(rect, thumbH * 0.5f, thumbH * 0.5f, stroke)
+
+        textBold.textAlign = Paint.Align.CENTER
+        textBold.textSize = height * 0.017f
+        textBold.color = 0xCCCFE4F1.toInt()
+        canvas.drawText(Fa.text(label), r.centerX(), r.top - height * 0.018f, textBold)
+        val pct = Fa.text("${(clamped * 100f + 0.5f).toInt()}%")
+        textBold.textSize = height * 0.016f
+        textBold.color = accent
+        canvas.drawText(pct, r.centerX(), r.bottom + height * 0.024f, textBold)
     }
 
     private fun drawGuideTrack(canvas: Canvas, r: RectF, value: Float, accent: Int, height: Float) {

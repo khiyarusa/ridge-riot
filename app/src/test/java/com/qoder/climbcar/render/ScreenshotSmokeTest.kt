@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import com.qoder.climbcar.game.Achievements
 import com.qoder.climbcar.game.Biome
+import com.qoder.climbcar.game.Car
 import com.qoder.climbcar.game.CarProfile
 import com.qoder.climbcar.game.Daily
 import com.qoder.climbcar.game.DailySnapshot
@@ -14,6 +15,7 @@ import com.qoder.climbcar.game.PlayerStats
 import com.qoder.climbcar.game.Terrain
 import com.qoder.climbcar.game.Tuning
 import com.qoder.climbcar.i18n.Loc
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -122,6 +124,31 @@ class ScreenshotSmokeTest {
         return world
     }
 
+    /**
+     * Stages the car on a real uphill with a feathered 42 % gas slider.  The car
+     * is driven into the hill approach at partial throttle first so the shot and
+     * GIF show a steady climb rather than a teleported pose.
+     */
+    private fun featherWorld(biome: Biome, warmSeconds: Float): GameWorld {
+        val world = GameWorld(Terrain(2024 + biome.seedOffset, biome), CarProfile.MIDNIGHT)
+        world.startRun()
+        val startX = if (biome == Biome.MEADOW) 210f else 215f
+        val v0 = if (biome == Biome.MEADOW) 6f else 8f
+        world.car.teleport(
+            startX,
+            world.terrain.surfaceY(startX) - Car.WHEEL_Y - Car.WHEEL_RADIUS,
+            0f,
+            v0,
+            0f
+        )
+        var t = 0f
+        while (t < warmSeconds && world.state == GameState.RUNNING) {
+            world.update(1f / 120f, 0.42f, 0f, 18f, 8f)
+            t += 1f / 120f
+        }
+        return world
+    }
+
     private fun drive(world: GameWorld, seconds: Float, gas: Float = 0.72f) {
         var t = 0f
         while (t < seconds && world.state == GameState.RUNNING) {
@@ -179,10 +206,29 @@ class ScreenshotSmokeTest {
                 save(render(locale, w, h) { drawRun(it, meadow, w, h) }
                     .let { Shot("$locale-run-meadow-day-${w}x$h", it.bitmap) }, outDir)
 
+                // Feathering shot: gas slider held at 42 % on a real uphill.
+                val featherMeadow = featherWorld(Biome.MEADOW, 2.6f)
+                assertTrue(
+                    "$locale meadow feather is not uphill (slope=${featherMeadow.terrain.slopeAt(featherMeadow.car.x)})",
+                    featherMeadow.terrain.slopeAt(featherMeadow.car.x) < -0.12f
+                )
+                assertEquals(GameState.RUNNING, featherMeadow.state)
+                save(render(locale, w, h) { drawRun(it, featherMeadow, w, h, 0.42f) }
+                    .let { Shot("$locale-run-meadow-feather-${w}x$h", it.bitmap) }, outDir)
+
                 val desert = readyWorld(Biome.DESERT)
                 drive(desert, 5.4f)
                 save(render(locale, w, h) { drawRun(it, desert, w, h) }
                     .let { Shot("$locale-run-desert-dusk-${w}x$h", it.bitmap) }, outDir)
+
+                val featherDesert = featherWorld(Biome.DESERT, 2.6f)
+                assertEquals(GameState.RUNNING, featherDesert.state)
+                assertTrue(
+                    "$locale desert feather should be on the hill",
+                    featherDesert.terrain.slopeAt(featherDesert.car.x) < -0.12f
+                )
+                save(render(locale, w, h) { drawRun(it, featherDesert, w, h, 0.42f) }
+                    .let { Shot("$locale-run-desert-feather-${w}x$h", it.bitmap) }, outDir)
 
                 if (w == 1280) {
                     val air = readyWorld(Biome.MEADOW)
@@ -303,31 +349,46 @@ class ScreenshotSmokeTest {
                 countDiff(garageFirst!!, garageLast!!) > 8_000
             )
 
-            // Gameplay: driven run with live physics, dust, parallax and HUD.
-            val runWorld = GameWorld(Terrain(2024, Biome.MEADOW), CarProfile.MIDNIGHT, data.tuning)
-            runWorld.startRun()
-            for (i in 0 until 150) {
-                if (runWorld.state == GameState.RUNNING) runWorld.update(1f / 60f, 0.78f, 0f, 18f, 8f)
-            }
+            // Gameplay: the car feathers up a meadow hill while the gas slider
+            // moves between roughly 34 % and 46 %; the frames prove the analogue
+            // input actually drives the climb.
+            val runWorld = featherWorld(Biome.MEADOW, 2.5f)
+            val climbStartX = runWorld.car.x
             val game = GameRenderer()
             val runDir = File(outDir, "$locale-gameplay")
             var gameFirst: Bitmap? = null
             var gameLast: Bitmap? = null
+            var gasMin = 1f
+            var gasMax = 0f
             for (f in 0 until frames) {
+                val gas = 0.40f + 0.06f * kotlin.math.sin(f * 0.55f)
+                gasMin = minOf(gasMin, gas)
+                gasMax = maxOf(gasMax, gas)
                 for (step in 0 until 2) {
                     if (runWorld.state == GameState.RUNNING) {
-                        runWorld.update(1f / 20f, 0.82f + 0.06f * kotlin.math.sin(f * 0.4f), 0f, 18f, 8f)
+                        runWorld.update(1f / 20f, gas, 0f, 18f, 8f)
                     }
                 }
                 val gameShot = render(locale, w, h) { canvas ->
                     game.draw(
-                        canvas, runWorld, w.toFloat(), h.toFloat(), 0.82f, 0f, 8.4f,
+                        canvas, runWorld, w.toFloat(), h.toFloat(), gas, 0f, 8.4f,
                         null, null, QualityLevel.HIGH
                     )
                 }.bitmap
                 if (f == 0) gameFirst = gameShot else if (f == frames - 1) gameLast = gameShot
                 saveFrame(gameShot, File(runDir, "%02d.png".format(f)))
             }
+            assertTrue("$locale gas slider never moved", gasMax - gasMin > 0.08f)
+            assertTrue("$locale gas stays in the 30-50% feather range", gasMin >= 0.30f && gasMax <= 0.50f)
+            assertEquals(GameState.RUNNING, runWorld.state)
+            assertTrue(
+                "$locale car should climb forward on the slope: start=$climbStartX end=${runWorld.car.x}",
+                runWorld.car.x > climbStartX + 3f
+            )
+            assertTrue(
+                "$locale gameplay gif should happen uphill (slope=${runWorld.terrain.slopeAt(runWorld.car.x)})",
+                runWorld.terrain.slopeAt(climbStartX) < -0.10f
+            )
             assertTrue(
                 "$locale gameplay gif is static",
                 countDiff(gameFirst!!, gameLast!!) > 8_000

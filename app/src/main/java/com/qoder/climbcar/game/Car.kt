@@ -25,7 +25,7 @@ enum class CrashCause {
  * "nose up / nose down" authority once the tires leave the ground.  The launch
  * angle you choose at the lip is the angle you land with.  On the ground the
  * pedals are analogue: the wheel torque, tire slip and brake force all scale with
- * how far the player holds the round pedal.
+ * how far the player drags the analogue slider.
  */
 class Car(
     val terrain: Terrain,
@@ -330,8 +330,11 @@ class Car(
         val torqueFactor = DriveMath.torqueFactor(rpm)
         // Brake pedal overrides the engine, like a real driver left-foot braking.
         val engineTorque = if (!shifting) {
-            ENGINE_TORQUE * engineScale * gearFactor * torqueFactor *
-                throttle * (1f - brake * 0.85f)
+            Controls.torqueFor(
+                ENGINE_TORQUE * engineScale * gearFactor * torqueFactor *
+                    (1f - brake * 0.85f),
+                throttle
+            )
         } else {
             0f
         }
@@ -398,7 +401,7 @@ class Car(
                 }
                 if (brake > 0.01f) {
                     val brakeDirection = if (abs(omega) > 0.5f) sign(omega) else sign(tangentVelocity)
-                    wheelTorque -= brakeDirection * BRAKE_TORQUE * share * brake
+                    wheelTorque -= brakeDirection * Controls.brakeTorqueFor(BRAKE_TORQUE * share, brake)
                 }
                 if (throttle < 0.02f && brake < 0.02f && abs(omega) > 0.2f) {
                     val surfaceRoll = when (surface) {
@@ -443,7 +446,7 @@ class Car(
                 if (throttle > 0.01f) {
                     airWheelTorque = engineTorque * share
                 } else if (brake > 0.01f && abs(omega) > 0.2f) {
-                    airWheelTorque = -sign(omega) * BRAKE_TORQUE * 0.18f * share * brake
+                    airWheelTorque = -sign(omega) * Controls.brakeTorqueFor(BRAKE_TORQUE * 0.18f * share, brake)
                 }
                 omega += (airWheelTorque / WHEEL_INERTIA) * dt
                 airReaction -= airWheelTorque * AIR_REACTION

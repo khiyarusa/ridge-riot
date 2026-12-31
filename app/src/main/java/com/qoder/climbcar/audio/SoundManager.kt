@@ -219,8 +219,10 @@ class SoundManager(context: Context) {
         val throttle = load.coerceIn(0f, 1f)
         val rpmFraction = DriveMath.rpmFraction(rpm)
 
-        // Low layer follows revs; the high harmonic only appears near the top.
-        val rate = (0.70f + rpmFraction * 0.92f).coerceIn(0.68f, 1.68f)
+        // Low layer follows revs and also lifts slightly with direct throttle so
+        // feathering a climb is audible even at low road speed; the high harmonic
+        // only appears near the top.
+        val rate = (0.70f + rpmFraction * 0.92f + throttle * 0.06f).coerceIn(0.68f, 1.68f)
         if (abs(rate - lastRate) > 0.02f) {
             soundPool.setRate(engineStream, rate)
             lastRate = rate

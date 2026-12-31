@@ -74,7 +74,7 @@ class GameLayout(
  * so the buttons you see are exactly the buttons you can tap.
  *
  * Menu: compact top header, a bottom icon dock, live full-bleed scene behind.
- * Game: minimal top strip and compact round hold pedals in the bottom corners.
+ * Game: minimal top strip and compact vertical analogue sliders in the bottom corners.
  */
 object UiLayout {
 
@@ -324,23 +324,23 @@ object UiLayout {
             crashTop + crashHeight
         )
 
-        // Compact round hold pedals in the bottom corners.  The bounding rects
-        // below are the touch targets and the exact discs drawn by HudRenderer;
-        // the top of each pedal stays in the lower 25% of the screen so it never
-        // covers the car or the action line.
-        val pedalRadius = height * 0.105f
-        val pedalMargin = height * 0.036f
-        val pedalProtrusion = pedalRadius * 2f
-        val pedalBottom = height - pedalMargin
-        val pedalTop = pedalBottom - pedalProtrusion
+        // Compact vertical analogue sliders in the bottom corners.  Each rect is
+        // the touch zone and the rail span drawn by HudRenderer: about 31 % of
+        // screen height, narrow, with safe corner margins so the middle of the
+        // screen stays clear for the car and terrain.
+        val pedalMargin = height * 0.032f
+        val pedalWidth = height * 0.118f
+        val pedalHeight = height * 0.305f
+        val pedalBottom = height - height * 0.040f
+        val pedalTop = pedalBottom - pedalHeight
         val brakeTrack = RectF(
             pedalMargin,
             pedalTop,
-            pedalMargin + pedalProtrusion,
+            pedalMargin + pedalWidth,
             pedalBottom
         )
         val gasTrack = RectF(
-            width - pedalMargin - pedalProtrusion,
+            width - pedalMargin - pedalWidth,
             pedalTop,
             width - pedalMargin,
             pedalBottom

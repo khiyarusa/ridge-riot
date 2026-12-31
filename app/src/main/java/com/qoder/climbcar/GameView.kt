@@ -48,8 +48,8 @@ import kotlin.math.sin
 
 /**
  * SurfaceView game loop with a modern garage shell and the run screen.
- * Round hold pedals live in the bottom corners; every touch keeps its own pointer
- * id so gas and brake can be pressed at the same time.
+ * Vertical analogue gas/brake sliders live in the bottom corners; every touch
+ * keeps its own pointer id so both sliders can be held with separate fingers.
  */
 class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback, Runnable {
 
@@ -101,6 +101,12 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
 
     @Volatile
     private var brakeTarget = 0f
+
+    @Volatile
+    private var gasHeld = false
+
+    @Volatile
+    private var brakeHeld = false
 
     @Volatile
     private var coins = 0
@@ -403,13 +409,12 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             synchronized(worldLock) {
                 val live = world
                 if (screen == Screen.GAME && live != null) {
-                    val rate = Controls.responseRateFor(sensitivityIndex)
-                    val gasRate = if (gasTarget > gas) rate else rate * 1.6f
-                    val brakeRate = if (brakeTarget > brake) rate else rate * 1.6f
-                    gas += (gasTarget - gas) * (1f - exp(-gasRate * dt))
-                    brake += (brakeTarget - brake) * (1f - exp(-brakeRate * dt))
-                    if (gas < 0.002f) gas = 0f
-                    if (brake < 0.002f) brake = 0f
+                    val releaseRate = Controls.releaseRateFor(sensitivityIndex)
+                    // While a finger holds the slider the mapped value is written
+                    // straight through so feathering is rock steady; on release a
+                    // sprung decay brings the pedal smoothly back to zero.
+                    gas = if (gasHeld) gasTarget else Controls.releaseValue(gas, dt, releaseRate)
+                    brake = if (brakeHeld) brakeTarget else Controls.releaseValue(brake, dt, releaseRate)
 
                     val targetMeters = 8.2f + 2.4f * (live.car.speed / 26f).coerceIn(0f, 1f)
                     viewMeters += (targetMeters - viewMeters) * (1f - exp(-3.2f * dt))
@@ -430,6 +435,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                     menuTime += dt
                     gas = 0f
                     brake = 0f
+                    gasHeld = false
+                    brakeHeld = false
                     val live = attractWorld
                     if (attractDirty || live == null ||
                         live.profile != selectedCar || live.biome != selectedBiome
@@ -493,7 +500,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                                 viewMeters,
                                 activeCoach(),
                                 activeNotice(),
-                                quality
+                                quality,
+                                Controls.exponentFor(sensitivityIndex)
                             )
                         } else {
                             val live = attractWorld
@@ -543,8 +551,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                     if (activeCoach() == null) {
                         showCoach(
                             Loc.pick(
-                                "دکمه سبز گاز رو پایین-راست نگه دار، داداش",
-                                "Hold the round green gas pedal, mate"
+                                "اسلایدر سبز گاز رو پایین-راست آروم بکش بالا، داداش",
+                                "Slide the green gas slider up a little, mate"
                             ),
                             5.2f
                         )
@@ -949,22 +957,21 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 if (expanded(layout.pause, height.toFloat(), height * 0.014f).contains(event.x, event.y)) {
                     pauseRun()
                 } else {
-                    assignPedal(event.getPointerId(0), event.getX(0), event.getY(0))
+                    trackPedal(event.getPointerId(0), event.getX(0), event.getY(0), allowAssign = true)
                 }
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
                 val index = event.actionIndex
-                assignPedal(event.getPointerId(index), event.getX(index), event.getY(index))
+                trackPedal(event.getPointerId(index), event.getX(index), event.getY(index), allowAssign = true)
             }
 
             MotionEvent.ACTION_MOVE -> {
                 for (index in 0 until event.pointerCount) {
                     val id = event.getPointerId(index)
-                    if (zones.get(id, -1) < 0) {
-                        // A finger that starts off-pedal can still slide onto one.
-                        assignPedal(id, event.getX(index), event.getY(index))
-                    }
+                    // Assigned sliders follow the finger's Y exactly; an unassigned
+                    // finger can still slide onto a slider and grab it.
+                    trackPedal(id, event.getX(index), event.getY(index), allowAssign = true)
                 }
             }
 
@@ -1247,10 +1254,34 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         val gasBounds = expanded(layout.gasTrack, heightF)
         val brakeBounds = expanded(layout.brakeTrack, heightF)
         when {
-            gasBounds.contains(x, y) -> zones.put(pointerId, encode(ZONE_GAS, 1f))
-            brakeBounds.contains(x, y) -> zones.put(pointerId, encode(ZONE_BRAKE, 1f))
+            gasBounds.contains(x, y) ->
+                zones.put(pointerId, encode(ZONE_GAS, sliderValueAt(y, layout.gasTrack)))
+            brakeBounds.contains(x, y) ->
+                zones.put(pointerId, encode(ZONE_BRAKE, sliderValueAt(y, layout.brakeTrack)))
         }
     }
+
+    /**
+     * Updates one pointer.  A pointer that already owns a slider keeps it even if
+     * the finger drifts sideways; only its Y maps to the analogue value.  Each
+     * pointer id is independent, so gas and brake sliders work together.
+     */
+    private fun trackPedal(pointerId: Int, x: Float, y: Float, allowAssign: Boolean) {
+        val encoded = zones.get(pointerId, -1)
+        if (encoded < 0) {
+            if (allowAssign) assignPedal(pointerId, x, y)
+            return
+        }
+        val heightF = height.toFloat()
+        val layout = UiLayout.game(width.toFloat(), heightF)
+        when (encoded / ZONE_SCALE) {
+            ZONE_GAS -> zones.put(pointerId, encode(ZONE_GAS, sliderValueAt(y, layout.gasTrack)))
+            ZONE_BRAKE -> zones.put(pointerId, encode(ZONE_BRAKE, sliderValueAt(y, layout.brakeTrack)))
+        }
+    }
+
+    private fun sliderValueAt(y: Float, track: RectF): Float =
+        Controls.sliderValue(y, track.top, track.bottom, Controls.exponentFor(sensitivityIndex))
 
     private fun expanded(pedal: RectF, heightF: Float, padOverride: Float = -1f): RectF {
         val pad = if (padOverride >= 0f) padOverride else heightF * 0.026f
@@ -1263,23 +1294,36 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     private fun updateInputTargets() {
         var gasValue = 0f
         var brakeValue = 0f
+        var gasActive = false
+        var brakeActive = false
         for (i in 0 until zones.size()) {
             val encoded = zones.valueAt(i)
             val zone = encoded / ZONE_SCALE
             val value = (encoded % ZONE_SCALE) / VALUE_SCALE.toFloat()
             when (zone) {
-                ZONE_GAS -> gasValue = max(gasValue, value)
-                ZONE_BRAKE -> brakeValue = max(brakeValue, value)
+                ZONE_GAS -> {
+                    gasActive = true
+                    gasValue = max(gasValue, value)
+                }
+
+                ZONE_BRAKE -> {
+                    brakeActive = true
+                    brakeValue = max(brakeValue, value)
+                }
             }
         }
         gasTarget = gasValue
         brakeTarget = brakeValue
+        gasHeld = gasActive
+        brakeHeld = brakeActive
     }
 
     private fun cancelInput() {
         zones.clear()
         gasTarget = 0f
         brakeTarget = 0f
+        gasHeld = false
+        brakeHeld = false
         gas = 0f
         brake = 0f
     }

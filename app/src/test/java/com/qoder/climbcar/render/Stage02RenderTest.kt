@@ -139,8 +139,12 @@ class Stage02RenderTest {
             }
             assertTrue("pedals overlap", !android.graphics.RectF.intersects(game.brakeTrack, game.gasTrack))
             assertTrue("crash buttons overlap", !android.graphics.RectF.intersects(game.crashRestart, game.crashMenu))
-            assertTrue("pedals should be compact discs, not tall rails", game.brakeTrack.height() <= h * 0.23f)
-            assertTrue("pedals should hug the bottom corners", game.brakeTrack.top >= h * 0.72f && game.gasTrack.top >= h * 0.72f)
+            val sliderH = game.brakeTrack.height()
+            assertTrue("sliders should be a short rail 28-34% of screen height, got $sliderH", sliderH >= h * 0.28f && sliderH <= h * 0.34f)
+            assertEquals(game.brakeTrack.height(), game.gasTrack.height(), 0.01f)
+            assertTrue("sliders should be narrow", game.brakeTrack.width() <= w * 0.10f && game.gasTrack.width() <= w * 0.10f)
+            assertTrue("sliders should hug the bottom corners", game.brakeTrack.top >= h * 0.60f && game.gasTrack.top >= h * 0.60f)
+            assertTrue("sliders should stay off the action centre", game.brakeTrack.right <= w * 0.20f && game.gasTrack.left >= w * 0.80f)
             assertTrue("pedals overlap HUD", !android.graphics.RectF.intersects(game.brakeTrack, game.distance))
             assertTrue("speed/fuel overlaps distance", !android.graphics.RectF.intersects(game.speedFuel, game.distance))
             assertTrue("pause overlaps speed/fuel", !android.graphics.RectF.intersects(game.pause, game.speedFuel))
@@ -189,6 +193,46 @@ class Stage02RenderTest {
         assertTrue("menu frame $menuMs ms", menuMs > 0.0 && menuMs < 250.0)
         assertTrue("live menu frame $liveMs ms", liveMs > 0.0 && liveMs < 300.0)
         assertTrue("game frame $gameMs ms", gameMs > 0.0 && gameMs < 250.0)
+    }
+
+
+    @Test
+    fun analogueSlidersRenderFillAndReadoutInTheBottomCornersOnly() {
+        Loc.setLocale("fa")
+        Fonts.load(context)
+        val w = 1280
+        val h = 720
+        val world = GameWorld(Terrain(2024, Biome.MEADOW), CarProfile.MIDNIGHT)
+        world.startRun()
+        repeat(180) { world.update(1f / 120f, 0.4f, 0f, 18f, 8f) }
+        fun frame(gas: Float, brake: Float): Bitmap {
+            val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val c = Canvas(b)
+            c.drawColor(0xFF000000.toInt())
+            GameRenderer().draw(c, world, w.toFloat(), h.toFloat(), gas, brake, 8.4f, null, null, QualityLevel.HIGH)
+            return b
+        }
+        val layout = UiLayout.game(w.toFloat(), h.toFloat())
+        fun regionDiff(a: Bitmap, b: Bitmap, left: Int, top: Int, right: Int, bottom: Int): Int =
+            changedPixels(
+                regionPixels(a, left, top, right, bottom),
+                regionPixels(b, left, top, right, bottom)
+            )
+
+        frame(0f, 0f)
+        val idle = frame(0f, 0f)
+        val feathered = frame(0.42f, 0f)
+        val braked = frame(0f, 0.55f)
+        val gasL = layout.gasTrack.left.toInt() - 12
+        val gasT = (layout.gasTrack.top - h * 0.08f).toInt().coerceAtLeast(0)
+        val gasB = layout.gasTrack.bottom.toInt() + 12
+        val brakeDiff = regionDiff(idle, braked, 0, gasT, (layout.brakeTrack.right + 12).toInt(), gasB)
+        val gasDiff = regionDiff(idle, feathered, gasL, gasT, w, gasB)
+        assertTrue("gas slider should visibly fill from 0 to 42%, diff=$gasDiff", gasDiff > 600)
+        assertTrue("brake slider should visibly fill from 0 to 55%, diff=$brakeDiff", brakeDiff > 600)
+        // The action centre must not change when only slider values change.
+        val centreDiff = regionDiff(idle, feathered, (w * 0.30f).toInt(), (h * 0.25f).toInt(), (w * 0.70f).toInt(), (h * 0.90f).toInt())
+        assertEquals("sliders must not cover the action centre", 0, centreDiff)
     }
 
     private fun regionPixels(bitmap: Bitmap, left: Int, top: Int, right: Int, bottom: Int): IntArray {

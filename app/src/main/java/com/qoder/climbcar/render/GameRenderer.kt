@@ -186,7 +186,8 @@ class GameRenderer {
         viewMeters: Float,
         coach: String?,
         notice: String?,
-        quality: QualityLevel
+        quality: QualityLevel,
+        pedalExponent: Float = com.qoder.climbcar.game.Controls.DEFAULT_EXPONENT
     ) {
         ensureFonts()
         this.quality = quality
@@ -244,7 +245,7 @@ class GameRenderer {
         )
         drawVignette(canvas, width, height)
 
-        drawHud(canvas, world, width, height, gas, brake)
+        drawHud(canvas, world, width, height, gas, brake, pedalExponent)
         drawCoach(canvas, coach, width, height)
         drawNotice(canvas, notice, width, height, time)
 
@@ -1459,8 +1460,9 @@ class GameRenderer {
         width: Float,
         height: Float,
         gas: Float,
-        brake: Float
-    ) = hud.drawHud(canvas, world, width, height, gas, brake)
+        brake: Float,
+        pedalExponent: Float
+    ) = hud.drawHud(canvas, world, width, height, gas, brake, pedalExponent)
 
     private fun drawPauseOverlay(canvas: Canvas, world: GameWorld, width: Float, height: Float) {
         drawOverlayBackdrop(canvas, width, height)
