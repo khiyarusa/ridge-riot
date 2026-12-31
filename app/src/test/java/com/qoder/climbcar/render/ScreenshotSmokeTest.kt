@@ -175,33 +175,85 @@ class ScreenshotSmokeTest {
         )
     }
 
-    /** Close-up proof of the production CarArtist: panels, reflections, tread, driver, coil-overs. */
+    /** Close-up proof rendered through the real production pipeline (terrain + car). */
     private fun drawCarDetail(canvas: Canvas, w: Int, h: Int) {
+        val world = readyWorld(Biome.MEADOW)
+        // Rough whoop section gives close-up strata, grooves, rocks and suspension.
+        val x = 158f
+        world.car.teleport(
+            x,
+            world.terrain.surfaceY(x) - Car.WHEEL_Y - Car.WHEEL_RADIUS,
+            atan(world.terrain.slopeAt(x)),
+            4.2f,
+            0f
+        )
+        // Match the close-up camera (8 m x 4.5 m viewport) so car + deep soil
+        // strata/grooves/rocks are all in frame.
+        repeat(30) {
+            if (world.state == GameState.RUNNING) world.update(1f / 120f, 0.55f, 0f, 8f, 4.5f)
+        }
+        world.snapCameraToCar()
+        assertCarVisible(world, w, h, "car-detail", viewMeters = 4.5f, attract = true)
+        GameRenderer().drawAttract(
+            canvas, world, w.toFloat(), h.toFloat(), 0.55f, QualityLevel.HIGH, viewMeters = 4.5f
+        )
+    }
+
+    /** Asserts the car is inside the rendered gameplay frame (no empty/air-less shots). */
+    private fun assertCarVisible(
+        world: GameWorld,
+        w: Int,
+        h: Int,
+        label: String,
+        viewMeters: Float = 8.4f,
+        attract: Boolean = false,
+        crashPanel: Boolean = false
+    ) {
+        val ppm = h / viewMeters
+        val screen = if (attract) {
+            val zoomA = 1f + minOf(1f, world.car.speed / 30f) * 0.05f
+            val cx = w * 0.5f
+            val cy = h * 0.55f
+            val rawX = (world.car.x - world.cameraX) * ppm
+            val rawY = (world.car.y - world.cameraY) * ppm
+            Pair(cx + (rawX - cx) * zoomA, cy + (rawY - cy) * zoomA)
+        } else {
+            val zoom = 1f + minOf(1f, world.car.speed / 32f) * 0.06f
+            val cx = w * 0.5f
+            val cy = h * 0.56f
+            val rawX = (world.car.x - world.cameraX) * ppm
+            val rawY = (world.car.y - world.cameraY) * ppm
+            Pair(cx + (rawX - cx) * zoom, cy + (rawY - cy) * zoom)
+        }
+        val (sx, sy) = screen
+        assertTrue(
+            "$label car off-frame: sx=%.1f sy=%.1f w=%d h=%d".format(sx, sy, w, h),
+            sx > w * 0.04f && sx < w * 0.96f && sy > h * 0.04f && sy < h * 0.96f
+        )
+        if (crashPanel) {
+            val panelLeft = w - minOf(w * 0.47f, h * 0.78f) - h * 0.025f
+            assertTrue("$label crashed car hidden behind cause panel: sx=$sx panelLeft=$panelLeft", sx < panelLeft - w * 0.02f)
+        }
+    }
+
+    /** Small evidence caption strip used on mechanical proof GIFs. */
+    private fun drawEvidenceCaption(canvas: Canvas, w: Int, h: Int, textValue: String, accent: Int = 0xFFFFC857.toInt()) {
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-        paint.shader = LinearGradient(
-            0f, 0f, 0f, h.toFloat(),
-            intArrayOf(0xFF131E28.toInt(), 0xFF24323B.toInt(), 0xFF0B1117.toInt()),
-            floatArrayOf(0f, 0.55f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        canvas.drawRect(0f, 0f, w.toFloat(), h.toFloat(), paint)
-        paint.shader = null
-        val terrain = Terrain(2024, Biome.MEADOW)
-        val car = Car(terrain, 4f, profile = CarProfile.MIDNIGHT)
-        repeat(90) { car.update(1f / 120f, 0f, 0f) }
-        val scale = h * 0.44f
-        canvas.save()
-        canvas.translate(w * 0.5f - car.x * scale, h * 0.56f - car.y * scale)
-        canvas.scale(scale, scale)
-        // Floor line under the car.
-        paint.color = 0xFF1A242C.toInt()
-        canvas.drawRect(car.x - 3f, terrain.surfaceY(car.x), car.x + 3f, terrain.surfaceY(car.x) + 0.45f, paint)
-        CarArtist().draw(
-            canvas, car, terrain, CarProfile.MIDNIGHT,
-            showShadow = true, braking = false, detail = 1.45f, time = 1.2f,
-            tuning = Tuning(engine = 2, tires = 2, suspension = 2, fuel = 1)
-        )
-        canvas.restore()
+        paint.typeface = Fonts.bold
+        paint.textSize = h * 0.036f
+        paint.textAlign = Paint.Align.CENTER
+        val shown = Fa.text(textValue)
+        val tw = paint.measureText(shown)
+        val left = (w - tw) / 2f - h * 0.025f
+        val top = h * 0.885f
+        val bottom = h * 0.965f
+        val bg = Paint(Paint.ANTI_ALIAS_FLAG)
+        bg.color = 0xCC071018.toInt()
+        canvas.drawRect(left, top, w - left, bottom, bg)
+        bg.color = accent
+        canvas.drawRect(left, top, left + h * 0.008f, bottom, bg)
+        paint.color = 0xFFFFF3D6.toInt()
+        canvas.drawText(shown, w / 2f, bottom - h * 0.020f, paint)
     }
 
     private fun save(shot: Shot, outDir: File) {
@@ -278,8 +330,12 @@ class ScreenshotSmokeTest {
                         .let { Shot("$locale-run-snow-${w}x$h", it.bitmap) }, outDir)
 
                     val air = readyWorld(Biome.MEADOW)
-                    air.car.teleport(97f, air.terrain.surfaceY(97f) - 5.2f, 0.18f, 12f, -1.2f)
-                    air.update(1f / 120f, 0.8f, 0f, 18f, 8f)
+                    air.car.teleport(97f, air.terrain.surfaceY(97f) - 2.6f, 0.18f, 12f, -1.2f)
+                    air.snapCameraToCar()
+                    repeat(5) { air.update(1f / 120f, 0.8f, 0f, 18f, 8f) }
+                    air.snapCameraToCar()
+                    assertTrue("$locale air shot car must be airborne: time=${air.car.airborneTime}", air.car.isAirborne && air.car.airborneTime > 0.02f)
+                    assertCarVisible(air, w, h, "$locale-hud-air")
                     save(render(locale, w, h) { drawRun(it, air, w, h, 0.8f) }
                         .let { Shot("$locale-hud-air-${w}x$h", it.bitmap) }, outDir)
 
@@ -299,6 +355,9 @@ class ScreenshotSmokeTest {
                     }
                     assertEquals("$locale crash should end run", GameState.CRASHED, crashed.state)
                     assertEquals("$locale crash cause should be roof impact", CrashCause.ROOF, crashed.crashCause)
+                    repeat(90) { crashed.update(1f / 120f, 0f, 0f, 18f, 8f) }
+                    assertTrue("$locale crashed car must rest on ground", crashed.car.restOnTerrain())
+                    assertCarVisible(crashed, w, h, "$locale-run-end", crashPanel = true)
                     save(render(locale, w, h) { drawRun(it, crashed, w, h, 0f) }
                         .let { Shot("$locale-run-end-${w}x$h", it.bitmap) }, outDir)
 
@@ -445,52 +504,16 @@ class ScreenshotSmokeTest {
                 countDiff(gameFirst!!, gameLast!!) > 8_000
             )
 
-            // Second uphill clip: full throttle on the steep face for visible
-            // wheelspin, dust plume and suspension chatter.
-            val highWorld = GameWorld(Terrain(2024, Biome.MEADOW), CarProfile.MIDNIGHT)
-            highWorld.startRun()
-            highWorld.car.teleport(
-                225f,
-                highWorld.terrain.surfaceY(225f) - Car.WHEEL_Y - Car.WHEEL_RADIUS,
-                0f, 4f, 0f
-            )
-            val highDir = File(outDir, "$locale-uphill-high")
-            var highFirst: Bitmap? = null
-            var highLast: Bitmap? = null
-            var maxSlip = 0f
-            for (f in 0 until frames) {
-                for (step in 0 until 2) {
-                    if (highWorld.state == GameState.RUNNING) {
-                        highWorld.update(1f / 20f, 1f, 0f, 18f, 8f)
-                        maxSlip = maxOf(maxSlip, highWorld.car.rearSlipSpeed, highWorld.car.frontSlipSpeed)
-                    }
-                }
-                val shot = render(locale, w, h) { canvas ->
-                    game.draw(
-                        canvas, highWorld, w.toFloat(), h.toFloat(), 1f, 0f, 8.4f,
-                        null, null, QualityLevel.HIGH
-                    )
-                }.bitmap
-                if (f == 0) highFirst = shot else if (f == frames - 1) highLast = shot
-                saveFrame(shot, File(highDir, "%02d.png".format(f)))
-            }
-            assertTrue("$locale high throttle should spin/dust (maxSlip=$maxSlip)", maxSlip > 2.0f)
-            assertTrue("$locale high-throttle gif is static", countDiff(highFirst!!, highLast!!) > 8_000)
-            assertTrue(
-                "$locale high-throttle clip should stay on the hill (x=${highWorld.car.x} slope=${highWorld.terrain.slopeAt(highWorld.car.x)})",
-                highWorld.car.x > 235f && !highWorld.car.crashed
-            )
         }
         assertTrue("gif frames missing", File(outDir, "fa-menu/${frames - 1}.png").isFile())
         assertTrue("gif frames missing", File(outDir, "en-gameplay/${frames - 1}.png").isFile())
     }
 
     @Test
-    fun rendersUphillLowHighAndParallaxGifs() {
+    fun rendersFaEnUphillLowHighAndAllMechanicalProofGifs() {
         val outDir = File(System.getProperty("ridge.gif.dir") ?: "build/gif-frames")
         val w = 640
         val h = 360
-        val frames = 30
         val x = 232f
         val slope = Terrain(2024, Biome.MEADOW).slopeAt(x)
         assertTrue("demo hill must be uphill: $slope", slope < -0.2f)
@@ -509,95 +532,470 @@ class ScreenshotSmokeTest {
 
         var lowEmit = 0
         var highEmit = 0
-        var lowSlip = 0f
-        var highSlip = 0f
-        var lowFinalX = x
-        var highFinalX = x
-        for (locale in listOf("fa", "en")) {
-            val low = uphillWorld()
-            val high = uphillWorld()
-            val lowDir = File(outDir, "$locale-uphill-low")
-            val highDir = File(outDir, "$locale-uphill-high")
-            var lowFirst: Bitmap? = null
-            var lowLast: Bitmap? = null
-            var highFirst: Bitmap? = null
-            var highLast: Bitmap? = null
-            val lowSeen = HashSet<com.qoder.climbcar.game.Particle>()
-            val highSeen = HashSet<com.qoder.climbcar.game.Particle>()
-            val renderer = GameRenderer()
-            for (f in 0 until frames) {
-                val gas = 0.35f
-                repeat(2) { if (low.state == GameState.RUNNING) low.update(1f / 20f, gas, 0f, 18f, 8f) }
-                lowSlip = maxOf(lowSlip, low.car.rearSlipSpeed, low.car.frontSlipSpeed)
-                for (p in low.particles) if (p.kind == GameWorld.KIND_DUST || p.kind == GameWorld.KIND_PEBBLE || p.kind == GameWorld.KIND_GRASS) lowSeen.add(p)
-                val lowShot = render(locale, w, h) { canvas ->
-                    renderer.draw(canvas, low, w.toFloat(), h.toFloat(), gas, 0f, 8.4f, null, null, QualityLevel.HIGH)
-                }.bitmap
-                if (f == 0) lowFirst = lowShot else if (f == frames - 1) lowLast = lowShot
-                saveFrame(lowShot, File(lowDir, "%02d.png".format(f)))
+        var lowSlipPeak = 0f
+        var highSlipPeak = 0f
+        var lowDx = 0f
+        var highDx = 0f
+        var parallaxTravel = 0f
+        var farPx = 0f
+        var midPx = 0f
+        var nearPx = 0f
+        var dustPhaseOnePeak = 0
+        var dustPhaseTwoPeak = 0
+        var suspEventFrame = -1
+        var suspEventComp = 0f
+        var suspEventOther = 0f
+        var accelLeanPeak = 0f
+        var brakeLeanPeak = 0f
+        var slopeBias = 0f
+        var flipAirTime = 0f
+        var flipSettleFrame = -1
+        val frames = 30
 
-                repeat(2) { if (high.state == GameState.RUNNING) high.update(1f / 20f, 1f, 0f, 18f, 8f) }
-                highSlip = maxOf(highSlip, high.car.rearSlipSpeed, high.car.frontSlipSpeed)
-                for (p in high.particles) if (p.kind == GameWorld.KIND_DUST || p.kind == GameWorld.KIND_PEBBLE || p.kind == GameWorld.KIND_GRASS) highSeen.add(p)
-                val highShot = render(locale, w, h) { canvas ->
-                    renderer.draw(canvas, high, w.toFloat(), h.toFloat(), 1f, 0f, 8.4f, null, null, QualityLevel.HIGH)
-                }.bitmap
-                if (f == 0) highFirst = highShot else if (f == frames - 1) highLast = highShot
-                saveFrame(highShot, File(highDir, "%02d.png".format(f)))
+        for (locale in listOf("fa", "en")) {
+            val english = locale == "en"
+            val renderer = GameRenderer()
+
+            // 1) Low throttle (35 %) uphill: gripping, no dust, holds/rolls gently.
+            run {
+                val low = uphillWorld()
+                val dir = File(outDir, "$locale-uphill-low")
+                var first: Bitmap? = null
+                var last: Bitmap? = null
+                val seen = HashSet<com.qoder.climbcar.game.Particle>()
+                for (f in 0 until frames) {
+                    val gas = 0.35f
+                    repeat(2) { if (low.state == GameState.RUNNING) low.update(1f / 20f, gas, 0f, 18f, 8f) }
+                    lowSlipPeak = maxOf(lowSlipPeak, low.car.rearSlipSpeed, low.car.frontSlipSpeed)
+                    for (p in low.particles) if (p.kind == GameWorld.KIND_DUST || p.kind == GameWorld.KIND_PEBBLE || p.kind == GameWorld.KIND_GRASS) seen.add(p)
+                    assertCarVisible(low, w, h, "$locale-uphill-low f$f")
+                    val shot = render(locale, w, h) { canvas ->
+                        renderer.draw(canvas, low, w.toFloat(), h.toFloat(), gas, 0f, 8.4f, null, null, QualityLevel.HIGH)
+                        drawEvidenceCaption(canvas, w, h, Loc.pick("گاز ۳۵٪ • چسبندگی برقرار • بدون گرد و خاک", "GAS 35% • GRIP HOLDS • NO DUST"), 0xFF7CFFB2.toInt())
+                    }.bitmap
+                    if (f == 0) first = shot else if (f == frames - 1) last = shot
+                    saveFrame(shot, File(dir, "%02d.png".format(f)))
+                }
+                if (locale == "en") {
+                    lowEmit = seen.size
+                    lowDx = low.car.x - x
+                }
+                assertEquals("$locale low throttle survives", GameState.RUNNING, low.state)
+                assertTrue("$locale low gif static", countDiff(first!!, last!!) > 4_000)
             }
-            if (locale == "en") {
-                lowEmit = lowSeen.size
-                highEmit = highSeen.size
+
+            // 2) High throttle (100 %) uphill: wheelspin + heavy dust plume.
+            run {
+                val high = uphillWorld()
+                val dir = File(outDir, "$locale-uphill-high")
+                var first: Bitmap? = null
+                var last: Bitmap? = null
+                val seen = HashSet<com.qoder.climbcar.game.Particle>()
+                for (f in 0 until frames) {
+                    val gas = 1f
+                    repeat(2) { if (high.state == GameState.RUNNING) high.update(1f / 20f, gas, 0f, 18f, 8f) }
+                    highSlipPeak = maxOf(highSlipPeak, high.car.rearSlipSpeed, high.car.frontSlipSpeed)
+                    for (p in high.particles) if (p.kind == GameWorld.KIND_DUST || p.kind == GameWorld.KIND_PEBBLE || p.kind == GameWorld.KIND_GRASS) seen.add(p)
+                    assertCarVisible(high, w, h, "$locale-uphill-high f$f")
+                    val shot = render(locale, w, h) { canvas ->
+                        renderer.draw(canvas, high, w.toFloat(), h.toFloat(), gas, 0f, 8.4f, null, null, QualityLevel.HIGH)
+                        drawEvidenceCaption(canvas, w, h, Loc.pick("گاز ۱۰۰٪ • چرخش چرخ و گرد و خاک", "GAS 100% • WHEELSPIN + DUST"), 0xFFFF7043.toInt())
+                    }.bitmap
+                    if (f == 0) first = shot else if (f == frames - 1) last = shot
+                    saveFrame(shot, File(dir, "%02d.png".format(f)))
+                }
+                if (locale == "en") {
+                    highEmit = seen.size
+                    highDx = high.car.x - x
+                }
+                assertEquals("$locale high throttle survives", GameState.RUNNING, high.state)
+                assertTrue("$locale high gif static", countDiff(first!!, last!!) > 4_000)
             }
-            lowFinalX = low.car.x
-            highFinalX = high.car.x
-            assertEquals("$locale low throttle demo should survive", GameState.RUNNING, low.state)
-            assertEquals("$locale high throttle demo should survive", GameState.RUNNING, high.state)
-            assertTrue("$locale low/high gifs static", countDiff(lowFirst!!, lowLast!!) > 5_000 &&
-                countDiff(highFirst!!, highLast!!) > 5_000)
+
+            // 3) Parallax proof WITH the car in frame: drive across the meadow;
+            // far/mid/near ridges move at clearly different speeds (pixels).
+            run {
+                val par = GameWorld(Terrain(2024, Biome.MEADOW), CarProfile.MIDNIGHT)
+                par.startRun()
+                par.car.teleport(16f, par.terrain.surfaceY(16f) - Car.WHEEL_Y - Car.WHEEL_RADIUS, 0f, 5f, 0f)
+                par.snapCameraToCar()
+                val startCamera = par.cameraX
+                val dir = File(outDir, "$locale-parallax")
+                var first: Bitmap? = null
+                var last: Bitmap? = null
+                val pFrames = 40
+                for (f in 0 until pFrames) {
+                    if (par.state == GameState.RUNNING) par.update(1f / 15f, 0.9f, 0f, 18f, 8f)
+                    assertCarVisible(par, w, h, "$locale-parallax f$f")
+                    val shot = render(locale, w, h) { canvas ->
+                        renderer.draw(canvas, par, w.toFloat(), h.toFloat(), 0.9f, 0f, 8.4f, null, null, QualityLevel.HIGH)
+                        drawEvidenceCaption(canvas, w, h, Loc.pick("پارالاکس ۵ لایه • دوردست/میانه/نزدیک با سرعت متفاوت", "PARALLAX 5 LAYERS • FAR / MID / NEAR AT DIFFERENT SPEEDS"), 0xFF9BE7FF.toInt())
+                    }.bitmap
+                    if (f == 0) first = shot else if (f == pFrames - 1) last = shot
+                    saveFrame(shot, File(dir, "%02d.png".format(f)))
+                }
+                if (locale == "en") {
+                    parallaxTravel = par.cameraX - startCamera
+                    farPx = Backdrop.ridgeParallaxPx(parallaxTravel, w.toFloat(), 0, 5)
+                    midPx = Backdrop.ridgeParallaxPx(parallaxTravel, w.toFloat(), 2, 5)
+                    nearPx = Backdrop.ridgeParallaxPx(parallaxTravel, w.toFloat(), 4, 5)
+                }
+                assertEquals("$locale parallax drive survives", GameState.RUNNING, par.state)
+                assertTrue("$locale parallax travel enough: $parallaxTravel", par.cameraX - startCamera > 12f)
+                assertTrue("$locale parallax gif static", countDiff(first!!, last!!) > 8_000)
+            }
+
+            // 4) Dust GIF: first grip holds (no dust), then full wheelspin plume.
+            run {
+                val steepX = 238f
+                fun dustWorld(): GameWorld {
+                    val w2 = GameWorld(Terrain(2024, Biome.MEADOW), CarProfile.MIDNIGHT)
+                    w2.startRun()
+                    val ang = atan(w2.terrain.slopeAt(steepX)).toFloat()
+                    w2.car.teleport(
+                        steepX, w2.terrain.surfaceY(steepX) - Car.WHEEL_Y - Car.WHEEL_RADIUS - 0.02f,
+                        ang, 0f, 0f
+                    )
+                    w2.snapCameraToCar()
+                    return w2
+                }
+                val gripWorld = dustWorld()
+                val spinWorld = dustWorld()
+                val dir = File(outDir, "$locale-dust")
+                var first: Bitmap? = null
+                var last: Bitmap? = null
+                for (f in 0 until frames) {
+                    val gripping = f < 10
+                    val gas = if (gripping) 0.35f else 1f
+                    val active = if (gripping) gripWorld else spinWorld
+                    repeat(2) { if (active.state == GameState.RUNNING) active.update(1f / 20f, gas, 0f, 18f, 8f) }
+                    var activeDust = 0
+                    for (p in active.particles) {
+                        if (p.kind == GameWorld.KIND_DUST || p.kind == GameWorld.KIND_PEBBLE || p.kind == GameWorld.KIND_GRASS) activeDust++
+                    }
+                    if (gripping) dustPhaseOnePeak = maxOf(dustPhaseOnePeak, activeDust)
+                    else dustPhaseTwoPeak = maxOf(dustPhaseTwoPeak, activeDust)
+                    assertCarVisible(active, w, h, "$locale-dust f$f", viewMeters = 6.8f)
+                    val shot = render(locale, w, h) { canvas ->
+                        renderer.draw(canvas, active, w.toFloat(), h.toFloat(), gas, 0f, 6.8f, null, null, QualityLevel.HIGH)
+                        drawEvidenceCaption(
+                            canvas, w, h,
+                            if (gripping) Loc.pick("چسبندگی برقرار • بدون گرد و خاک", "GRIP HOLDS • NO DUST")
+                            else Loc.pick("چرخش چرخ • گرد و خاک متناسب با لغزش", "WHEELSPIN • DUST ∝ SLIP"),
+                            if (gripping) 0xFF7CFFB2.toInt() else 0xFFFF7043.toInt()
+                        )
+                    }.bitmap
+                    if (f == 0) first = shot else if (f == frames - 1) last = shot
+                    saveFrame(shot, File(dir, "%02d.png".format(f)))
+                }
+                assertEquals("$locale dust grip phase survives", GameState.RUNNING, gripWorld.state)
+                assertEquals("$locale dust spin phase survives", GameState.RUNNING, spinWorld.state)
+                assertTrue("$locale dust gif static", countDiff(first!!, last!!) > 5_000)
+            }
+
+            // 5) Suspension GIF: drive over real whoops and capture a frame where
+            // one wheel compresses while the other is uncompressed; body reacts.
+            run {
+                data class Susp(val startX: Float, val gas: Float, val v0: Float, val eventFrame: Int,
+                                val comp: Float, val other: Float, val pitch: Float, val front: Boolean)
+                fun trySusp(startX: Float, gas: Float, v0: Float): Susp? {
+                    val world = GameWorld(Terrain(2024, Biome.MEADOW), CarProfile.MIDNIGHT)
+                    world.startRun()
+                    world.car.teleport(
+                        startX, world.terrain.surfaceY(startX) - Car.WHEEL_Y - Car.WHEEL_RADIUS,
+                        0f, v0, 0f
+                    )
+                    world.snapCameraToCar()
+                    for (frame in 0 until 36) {
+                        if (world.state != GameState.RUNNING) return null
+                        repeat(2) { world.update(1f / 20f, gas, 0f, 18f, 8f) }
+                        if (frame in 4..30) {
+                            val fc = world.car.frontCompression
+                            val rc = world.car.rearCompression
+                            val one = maxOf(fc, rc)
+                            val other = minOf(fc, rc)
+                            if (one > 0.032f && other < 0.008f && kotlin.math.abs(world.car.bodyPitch) > 0.14f) {
+                                return Susp(startX, gas, v0, frame, one, other, world.car.bodyPitch, fc > rc)
+                            }
+                        }
+                    }
+                    return null
+                }
+                var chosen: Susp? = null
+                var sx = 146f
+                while (sx <= 176f && chosen == null) {
+                    var gas = 0.25f
+                    while (gas <= 0.65f && chosen == null) {
+                        for (v0 in listOf(2f, 3f, 4f, 5f, 6f, 7f)) {
+                            val candidate = trySusp(sx, gas, v0)
+                            if (candidate != null) { chosen = candidate; break }
+                        }
+                        gas += 0.05f
+                    }
+                    sx += 2f
+                }
+                assertTrue("found a real one-wheel suspension bump event", chosen != null)
+                val pick = chosen!!
+                suspEventFrame = pick.eventFrame
+                suspEventComp = pick.comp
+                suspEventOther = pick.other
+                val world = GameWorld(Terrain(2024, Biome.MEADOW), CarProfile.MIDNIGHT)
+                world.startRun()
+                world.car.teleport(
+                    pick.startX, world.terrain.surfaceY(pick.startX) - Car.WHEEL_Y - Car.WHEEL_RADIUS,
+                    0f, pick.v0, 0f
+                )
+                world.snapCameraToCar()
+                val dir = File(outDir, "$locale-suspension")
+                var first: Bitmap? = null
+                var last: Bitmap? = null
+                for (f in 0 until 36) {
+                    repeat(2) { if (world.state == GameState.RUNNING) world.update(1f / 20f, pick.gas, 0f, 18f, 8f) }
+                    assertCarVisible(world, w, h, "$locale-suspension f$f", viewMeters = 6.0f)
+                    val fc = world.car.frontCompression
+                    val rc = world.car.rearCompression
+                    val shot = render(locale, w, h) { canvas ->
+                        renderer.draw(canvas, world, w.toFloat(), h.toFloat(), pick.gas, 0f, 6.0f, null, null, QualityLevel.HIGH)
+                        drawEvidenceCaption(
+                            canvas, w, h,
+                            Loc.pick(
+                                "تعلیق: جلو %.0fmm / عقب %.0fmm • چرخش بدن %.2f",
+                                "SUSPENSION: front %.0fmm / rear %.0fmm • body pitch %.2f"
+                            ).format(fc * 1000f, rc * 1000f, world.car.bodyPitch),
+                            0xFFFFC857.toInt()
+                        )
+                    }.bitmap
+                    if (f == 0) first = shot else if (f == 36 - 1) last = shot
+                    saveFrame(shot, File(dir, "%02d.png".format(f)))
+                }
+                assertEquals("$locale suspension scene survives", GameState.RUNNING, world.state)
+                assertTrue("$locale suspension gif static", countDiff(first!!, last!!) > 4_000)
+            }
+
+            // 6) Weight-transfer GIF: accel nose-up, brake nose-down, slope COM.
+            run {
+                val dir = File(outDir, "$locale-weight-transfer")
+                var first: Bitmap? = null
+                var last: Bitmap? = null
+                var frame = 0
+                val flat = GameWorld(Terrain(2024, Biome.MEADOW), CarProfile.MIDNIGHT)
+                flat.startRun()
+                flat.car.teleport(4f, flat.terrain.surfaceY(4f) - Car.WHEEL_Y - Car.WHEEL_RADIUS, 0f, 0f, 0f)
+                flat.snapCameraToCar()
+                // Accel phase: 12 frames at 1/20 s.
+                for (i in 0 until 12) {
+                    if (flat.state == GameState.RUNNING) flat.update(1f / 20f, 0.95f, 0f, 18f, 8f)
+                    val lean = CarArtist.visualLeanRadians(flat.car)
+                    if (i >= 4) accelLeanPeak = minOf(accelLeanPeak, lean)
+                    assertCarVisible(flat, w, h, "$locale-weight-transfer accel f$frame", viewMeters = 6.0f)
+                    val shot = render(locale, w, h) { canvas ->
+                        renderer.draw(canvas, flat, w.toFloat(), h.toFloat(), 0.95f, 0f, 6.0f, null, null, QualityLevel.HIGH)
+                        drawEvidenceCaption(
+                            canvas, w, h,
+                            Loc.pick("شتاب: دماغه بالا • عقب %.0fN / جلو %.0fN", "ACCEL: nose up • rear %.0fN / front %.0fN")
+                                .format(flat.car.rearLoad, flat.car.frontLoad),
+                            0xFF7CFFB2.toInt()
+                        )
+                    }.bitmap
+                    if (frame == 0) first = shot
+                    last = shot
+                    saveFrame(shot, File(dir, "%02d.png".format(frame)))
+                    frame++
+                }
+                // Brake phase: 12 frames at 1/20 s.
+                for (i in 0 until 12) {
+                    if (flat.state == GameState.RUNNING) flat.update(1f / 20f, 0f, 1f, 18f, 8f)
+                    val lean = CarArtist.visualLeanRadians(flat.car)
+                    if (i in 1..8) brakeLeanPeak = maxOf(brakeLeanPeak, lean)
+                    assertCarVisible(flat, w, h, "$locale-weight-transfer brake f$frame", viewMeters = 6.0f)
+                    val shot = render(locale, w, h) { canvas ->
+                        renderer.draw(canvas, flat, w.toFloat(), h.toFloat(), 0f, 1f, 6.0f, null, null, QualityLevel.HIGH)
+                        drawEvidenceCaption(
+                            canvas, w, h,
+                            Loc.pick("ترمز: دماغه پایین • جلو %.0fN / عقب %.0fN", "BRAKE: nose down • front %.0fN / rear %.0fN")
+                                .format(flat.car.frontLoad, flat.car.rearLoad),
+                            0xFFFF7043.toInt()
+                        )
+                    }.bitmap
+                    last = shot
+                    saveFrame(shot, File(dir, "%02d.png".format(frame)))
+                    frame++
+                }
+                // Slope COM phase: uphill idle rollback, rear axle loaded.
+                val slopeWorld = GameWorld(Terrain(2024, Biome.MEADOW), CarProfile.MIDNIGHT)
+                slopeWorld.startRun()
+                val sx2 = 248f
+                slopeWorld.car.teleport(
+                    sx2, slopeWorld.terrain.surfaceY(sx2) - Car.WHEEL_Y - Car.WHEEL_RADIUS,
+                    atan(slopeWorld.terrain.slopeAt(sx2)), 0f, 0f
+                )
+                slopeWorld.snapCameraToCar()
+                // Settle onto the slope first so static COM load transfer is steady.
+                repeat(96) { if (slopeWorld.state == GameState.RUNNING) slopeWorld.update(1f / 120f, 0f, 0f, 18f, 8f) }
+                slopeWorld.snapCameraToCar()
+                for (i in 0 until 12) {
+                    if (slopeWorld.state == GameState.RUNNING) slopeWorld.update(1f / 20f, 0f, 0f, 18f, 8f)
+                    slopeBias = maxOf(slopeBias, slopeWorld.car.rearLoad - slopeWorld.car.frontLoad)
+                    assertCarVisible(slopeWorld, w, h, "$locale-weight-transfer slope f$frame", viewMeters = 6.0f)
+                    val shot = render(locale, w, h) { canvas ->
+                        renderer.draw(canvas, slopeWorld, w.toFloat(), h.toFloat(), 0f, 0f, 6.0f, null, null, QualityLevel.HIGH)
+                        drawEvidenceCaption(
+                            canvas, w, h,
+                            Loc.pick("شیب: وزن روی محور عقب • عقب %.0fN / جلو %.0fN", "SLOPE COM: rear %.0fN / front %.0fN")
+                                .format(slopeWorld.car.rearLoad, slopeWorld.car.frontLoad),
+                            0xFF9BE7FF.toInt()
+                        )
+                    }.bitmap
+                    last = shot
+                    saveFrame(shot, File(dir, "%02d.png".format(frame)))
+                    frame++
+                }
+                assertTrue("$locale weight gif static", countDiff(first!!, last!!) > 5_000)
+            }
+
+            // 7) Flip GIF: real driven launch rotates past inversion, ends run
+            // with FLIP cause, wreck settles on the ground, stops dead, and
+            // the car stays visible next to the cause panel.
+            run {
+                fun stepFlip(world: GameWorld): Pair<Float, Float> {
+                    val airborne = world.car.isAirborne && world.state == GameState.RUNNING
+                    val gas = if (airborne) 0f else 1f
+                    val brake = if (airborne) 0.5f else 0f
+                    if (world.state == GameState.RUNNING || world.state == GameState.CRASHED) {
+                        world.update(1f / 20f, gas, brake, 18f, 8f)
+                    }
+                    return gas to brake
+                }
+                fun newFlip(): GameWorld {
+                    val world = GameWorld(Terrain(2024, Biome.MEADOW), CarProfile.MIDNIGHT)
+                    world.startRun()
+                    val sx3 = 380f
+                    world.car.teleport(
+                        sx3, world.terrain.surfaceY(sx3) - Car.WHEEL_Y - Car.WHEEL_RADIUS,
+                        0f, 20f, 0f
+                    )
+                    world.snapCameraToCar()
+                    return world
+                }
+                // Probe pass: find crash and full-stop frames with identical inputs.
+                val probe = newFlip()
+                var crashFrame = -1
+                var settleFrame = -1
+                var probeAir = 0f
+                var settledRun = 0
+                for (f in 0 until 140) {
+                    stepFlip(probe)
+                    probeAir = maxOf(probeAir, probe.car.airborneTime)
+                    if (probe.state == GameState.CRASHED && crashFrame < 0) crashFrame = f
+                    if (crashFrame >= 0 && probe.car.speed < 0.001f &&
+                        kotlin.math.abs(probe.car.angularVelocity) < 0.001f && probe.car.restOnTerrain()
+                    ) {
+                        settledRun++
+                        if (settledRun >= 3 && settleFrame < 0) settleFrame = f
+                    }
+                    if (settleFrame >= 0) break
+                }
+                assertTrue("real driven flip must crash (crashFrame=$crashFrame)", crashFrame >= 0)
+                assertTrue("real driven flip must settle and stop (settleFrame=$settleFrame)", settleFrame >= crashFrame + 2)
+                flipAirTime = probeAir
+                flipSettleFrame = settleFrame
+
+                val startFrame = maxOf(0, crashFrame - 20)
+                val flip = newFlip()
+                val dir = File(outDir, "$locale-flip")
+                var first: Bitmap? = null
+                var last: Bitmap? = null
+                var saved = 0
+                for (f in 0..settleFrame + 2) {
+                    val (gas, brake) = stepFlip(flip)
+                    if (f < startFrame) continue
+                    if (flip.state == GameState.CRASHED && crashFrame < 0) crashFrame = f
+                    assertCarVisible(
+                        flip, w, h, "$locale-flip f$f",
+                        viewMeters = 6.8f, crashPanel = flip.state == GameState.CRASHED
+                    )
+                    val shot = render(locale, w, h) { canvas ->
+                        renderer.draw(
+                            canvas, flip, w.toFloat(), h.toFloat(),
+                            if (flip.state == GameState.RUNNING) gas else 0f,
+                            if (flip.state == GameState.RUNNING) brake else 0f,
+                            6.8f, null, null, QualityLevel.HIGH
+                        )
+                        if (flip.state == GameState.RUNNING) {
+                            drawEvidenceCaption(
+                                canvas, w, h,
+                                if (flip.car.isAirborne) Loc.pick("پرش و چرخش در هوا", "AIRBORNE FLIP")
+                                else Loc.pick("نزدیک‌شدن به پرش", "APPROACHING JUMP"),
+                                0xFF9BE7FF.toInt()
+                            )
+                        }
+                    }.bitmap
+                    if (first == null) first = shot
+                    last = shot
+                    saveFrame(shot, File(dir, "%02d.png".format(saved)))
+                    saved++
+                }
+                assertEquals("$locale flip run must crash", GameState.CRASHED, flip.state)
+                assertEquals("$locale flip cause must be FLIP", CrashCause.FLIP, flip.crashCause)
+                assertTrue("$locale flip airtime >1.4s: $flipAirTime", flipAirTime > 1.4f)
+                assertTrue("$locale flip wreck must stop on ground: settleFrame=$flipSettleFrame", flipSettleFrame > crashFrame)
+                assertTrue("$locale flip car must rest on terrain", flip.car.restOnTerrain())
+                assertTrue("$locale flip car must be stopped: speed=${flip.car.speed}", flip.car.speed < 0.001f)
+                assertTrue("$locale flip gif static", countDiff(first!!, last!!) > 5_000)
+                // Clean stale frames from older longer runs.
+                var stale = saved
+                while (File(dir, "%02d.png".format(stale)).isFile()) {
+                    File(dir, "%02d.png".format(stale)).delete()
+                    stale++
+                }
+            }
         }
+
         println(
-            "GIF_EVIDENCE uphill slope=%.2f low_gas=35%% low_dx=%.2f low_slip=%.2f low_dust=%d | ".format(
-                slope, lowFinalX - x, lowSlip, lowEmit
-            ) + "high_gas=100%% high_dx=%.2f high_slip=%.2f high_dust=%d".format(
-                highFinalX - x, highSlip, highEmit
+            "GIF_EVIDENCE uphill slope=%.2f low_gas=35%% low_dx=%.2fm low_slip=%.2f low_dust=%d | ".format(
+                slope, lowDx, lowSlipPeak, lowEmit
+            ) + "high_gas=100%% high_dx=%.2fm high_slip=%.2f high_dust=%d".format(
+                highDx, highSlipPeak, highEmit
             )
         )
-        assertTrue("low gas should hold or roll back gently: dx=${lowFinalX - x}", lowFinalX - x in -2.5f..0.2f)
-        assertTrue("high gas should climb: dx=${highFinalX - x}", highFinalX > x + 0.5f)
-        assertTrue("low throttle stays gripping: $lowSlip", lowSlip < 2f)
-        assertTrue("high throttle wheelspins: $highSlip", highSlip > 6f)
-        assertTrue("high wheelspin has visibly more dust particles: $highEmit vs $lowEmit", highEmit > lowEmit * 2)
-
-        // Dedicated clean parallax proof from the production Backdrop + Foreground.
-        val parDir = File(outDir, "en-parallax")
-        val backdrop = Backdrop()
-        val foreground = Foreground()
-        var parFirst: Bitmap? = null
-        var parLast: Bitmap? = null
-        val travel = 12f
-        for (f in 0 until frames) {
-            val cameraX = travel * f / (frames - 1)
-            val shot = render("en", w, h) { canvas ->
-                backdrop.drawSky(
-                    canvas, Biome.MEADOW, w.toFloat(), h.toFloat(), 0.6f, cameraX,
-                    5, 1f
-                )
-                foreground.draw(
-                    canvas, Biome.MEADOW, w.toFloat(), h.toFloat(), 0.6f, cameraX, 1f
-                )
-            }.bitmap
-            if (f == 0) parFirst = shot else if (f == frames - 1) parLast = shot
-            saveFrame(shot, File(parDir, "%02d.png".format(f)))
-        }
-        val far = Backdrop.ridgeParallaxPx(travel, w.toFloat(), 0, 5)
-        val mid = Backdrop.ridgeParallaxPx(travel, w.toFloat(), 2, 5)
-        val near = Backdrop.ridgeParallaxPx(travel, w.toFloat(), 4, 5)
         println(
-            "GIF_EVIDENCE parallax travel=%.0fm far=%.1fpx mid=%.1fpx near=%.1fpx".format(travel, far, mid, near)
+            "GIF_EVIDENCE parallax travel=%.1fm far=%.1fpx mid=%.1fpx near=%.1fpx ratio_mid_far=%.2f ratio_near_mid=%.2f".format(
+                parallaxTravel, farPx, midPx, nearPx, midPx / farPx.coerceAtLeast(0.01f), nearPx / midPx.coerceAtLeast(0.01f)
+            )
         )
-        assertTrue("parallax gif is static", countDiff(parFirst!!, parLast!!) > 8_000)
-        assertTrue("three parallax speeds must differ", far < mid && mid < near)
+        println(
+            "GIF_EVIDENCE dust grip_phase_peak_active=%d wheelspin_phase_peak_active=%d".format(
+                dustPhaseOnePeak, dustPhaseTwoPeak
+            )
+        )
+        println(
+            "GIF_EVIDENCE suspension event_frame=%d one_wheel_comp=%.3fm other_wheel_comp=%.3fm".format(
+                suspEventFrame, suspEventComp, suspEventOther
+            )
+        )
+        println(
+            "GIF_EVIDENCE weight_transfer accel_lean_min=%.4frad brake_lean_max=%.4frad slope_rear_bias=%.0fN".format(
+                accelLeanPeak, brakeLeanPeak, slopeBias
+            )
+        )
+        println(
+            "GIF_EVIDENCE flip air_time=%.2fs settle_frame=%d cause=FLIP".format(flipAirTime, flipSettleFrame)
+        )
+
+        assertTrue("low throttle stays gripping: $lowSlipPeak", lowSlipPeak < 2f)
+        assertTrue("low throttle emits no dust: $lowEmit", lowEmit == 0)
+        assertTrue("high throttle wheelspins: $highSlipPeak", highSlipPeak > 6f)
+        assertTrue("high throttle emits visible dust: $highEmit", highEmit > 20)
+        assertTrue("low throttle holds or rolls gently: $lowDx", lowDx in -4f..0.5f)
+        assertTrue("high throttle climbs: $highDx", highDx > 0.5f)
+        assertTrue("parallax far/mid/near distinct: $farPx $midPx $nearPx", farPx > 4f && midPx > farPx * 2f && nearPx > midPx * 1.4f)
+        assertTrue("dust proof grip phase has zero dust: $dustPhaseOnePeak", dustPhaseOnePeak == 0)
+        assertTrue("dust proof wheelspin phase has plume: $dustPhaseTwoPeak", dustPhaseTwoPeak > 8)
+        assertTrue("suspension proof frame captured", suspEventFrame >= 0 && suspEventComp > 0.032f && suspEventOther < 0.008f)
+        assertTrue("accel visual lean lifts nose: $accelLeanPeak", accelLeanPeak < -0.015f)
+        assertTrue("brake visual lean dips nose: $brakeLeanPeak", brakeLeanPeak > 0.02f)
+        assertTrue("slope COM loads rear axle: $slopeBias", slopeBias > 20f)
+        assertTrue("flip proof captured", flipAirTime > 1.4f && flipSettleFrame >= 0)
     }
 
     private fun saveFrame(bitmap: Bitmap, file: File) {

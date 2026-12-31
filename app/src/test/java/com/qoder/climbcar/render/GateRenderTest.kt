@@ -90,19 +90,50 @@ class GateRenderTest {
 
         val grounded = shadowStats(true)
         val airborne = shadowStats(false)
+        // Airborne 2 m above ground with a gameplay camera that keeps the ground
+        // in frame (like the hud-air shot): projected shadow must still show.
+        fun renderAir(shadow: Boolean, raise: Float): Bitmap {
+            car.y = restY - raise
+            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            canvas.drawColor(0xFFB7A28A.toInt())
+            canvas.save()
+            val ground = terrain.surfaceY(car.x)
+            canvas.translate(carScreenX - car.x * scale, h * 0.78f - ground * scale)
+            canvas.scale(scale, scale)
+            CarArtist().draw(
+                canvas, car, terrain, CarProfile.CORAL,
+                showShadow = shadow, braking = false, detail = 1.2f, time = 1f, tuning = Tuning()
+            )
+            canvas.restore()
+            return bitmap
+        }
+        val farBase = renderAir(false, 2.0f)
+        val farWith = renderAir(true, 2.0f)
+        val farPixelsBase = IntArray(w * h)
+        val farPixelsWith = IntArray(w * h)
+        farBase.getPixels(farPixelsBase, 0, w, 0, 0, w, h)
+        farWith.getPixels(farPixelsWith, 0, w, 0, 0, w, h)
+        var farDark = 0f
+        for (i in farPixelsBase.indices) {
+            val dark = luminance(farPixelsBase[i]) - luminance(farPixelsWith[i])
+            if (dark > 3f) farDark += dark
+        }
         car.y = restY
         println(
             "RENDER_EVIDENCE contact_shadow grounded_darkness=%.0f centroidX=%.2f carX=%.1f offsetLeft=%.2fpx | ".format(
                 grounded.first, grounded.second, carScreenX, carScreenX - grounded.second
-            ) + "raised0.9m_darkness=%.0f fadeRatio=%.2f".format(
-                airborne.first, airborne.first / grounded.first.coerceAtLeast(1f)
+            ) + "raised0.9m_darkness=%.0f fadeRatio=%.2f | air2.0m_darkness=%.0f airRatio=%.2f".format(
+                airborne.first, airborne.first / grounded.first.coerceAtLeast(1f),
+                farDark, farDark / grounded.first.coerceAtLeast(1f)
             )
         )
-        assertTrue("grounded shadow must be visible", grounded.first > 3000f)
+        assertTrue("grounded shadow must be strong and visible: ${grounded.first}", grounded.first > 20_000f)
         assertTrue("shadow centroid should fall left of car (sun upper-right): ${grounded.second} vs $carScreenX",
             grounded.second < carScreenX - 1.0f)
         assertTrue("shadow must fade when the car leaves the ground: ${airborne.first} vs ${grounded.first}",
             airborne.first < grounded.first * 0.85f)
+        assertTrue("airborne car still casts a visible ground shadow: $farDark", farDark > grounded.first * 0.04f)
     }
 
     @Test
@@ -152,9 +183,88 @@ class GateRenderTest {
             )
         )
         assertTrue("soil sample count small: $samples", samples > 2000)
-        assertTrue("terrain soil must be richly textured: colours=${colors.size}", colors.size > 250)
-        assertTrue("soil luminance needs variation (sd=${kotlin.math.sqrt(variance)})", variance > 80f)
-        assertTrue("soil needs local detail edges (mean=$edgeMean)", edgeMean > 1.5f)
+        assertTrue("terrain soil must be richly textured: colours=${colors.size}", colors.size > 500)
+        assertTrue("soil luminance needs variation (sd=${kotlin.math.sqrt(variance)})", variance > 200f)
+        assertTrue("soil needs local detail edges (mean=$edgeMean)", edgeMean > 1.9f)
+    }
+
+    @Test
+    fun closeShotTerrainStrataGroovesRocksAndCarHaveRealDetail() {
+        Loc.setLocale("en")
+        Fonts.load(context)
+        val w = 1280
+        val h = 720
+        val terrain = Terrain(2024, Biome.MEADOW)
+        val world = GameWorld(terrain, CarProfile.MIDNIGHT)
+        world.startRun()
+        val x = 158f
+        world.car.teleport(
+            x, terrain.surfaceY(x) - Car.WHEEL_Y - Car.WHEEL_RADIUS,
+            kotlin.math.atan(terrain.slopeAt(x)), 4.2f, 0f
+        )
+        repeat(30) { if (world.state == GameState.RUNNING) world.update(1f / 120f, 0.55f, 0f, 8f, 4.5f) }
+        world.snapCameraToCar()
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        GameRenderer().drawAttract(canvas, world, w.toFloat(), h.toFloat(), 0.55f, QualityLevel.HIGH, viewMeters = 4.5f)
+        val px = IntArray(w * h)
+        bitmap.getPixels(px, 0, w, 0, 0, w, h)
+        val soilColors = HashSet<Int>()
+        var soilSamples = 0
+        var soilEdge = 0f
+        var soilEdgeSamples = 0
+        val ppm = h / 4.5f
+        val camCx = w * 0.5f
+        val camCy = h * 0.55f
+        val zoom = 1f + minOf(1f, world.car.speed / 30f) * 0.05f
+        // Sample soil cross-section below the surface across the frame.
+        for (sx in 130 until w - 130 step 5) {
+            val worldX = world.cameraX + (sx - camCx) / zoom / ppm + camCx / ppm
+            val surfRawY = (terrain.surfaceY(worldX) - world.cameraY) * ppm
+            val surfY = (camCy + (surfRawY - camCy) * zoom).toInt()
+            for (sy in (surfY + 60).coerceAtLeast(0) until h - 20 step 5) {
+                val c = px[sy * w + sx]
+                soilColors.add(c)
+                val l = luminance(c)
+                if (sx + 1 < w) {
+                    soilEdge += abs(l - luminance(px[sy * w + sx + 1]))
+                    soilEdgeSamples++
+                }
+                soilSamples++
+            }
+        }
+        // Car paintwork crop: high colour count and bright/dark contrast.
+        val carColors = HashSet<Int>()
+        var carEdge = 0f
+        var carEdgeSamples = 0
+        val rawCarX = (world.car.x - world.cameraX) * ppm
+        val rawCarY = (world.car.y - world.cameraY) * ppm
+        val carX = (camCx + (rawCarX - camCx) * zoom).toInt()
+        val carY = (camCy + (rawCarY - camCy) * zoom).toInt()
+        val halfW = (ppm * 1.2f * zoom).toInt()
+        val halfH = (ppm * 0.75f * zoom).toInt()
+        for (sy in (carY - halfH).coerceAtLeast(0) until (carY + halfH).coerceAtMost(h) step 3) {
+            for (sx in (carX - halfW).coerceAtLeast(0) until (carX + halfW).coerceAtMost(w) step 3) {
+                val c = px[sy * w + sx]
+                carColors.add(c)
+                if (sx + 1 < w) {
+                    carEdge += abs(luminance(c) - luminance(px[sy * w + sx + 1]))
+                    carEdgeSamples++
+                }
+            }
+        }
+        println(
+            "RENDER_EVIDENCE close_shot soil_samples=%d soil_colours=%d soil_sd_edges=%.2f | car_colours=%d car_edge=%.2f".format(
+                soilSamples, soilColors.size, soilEdge / soilEdgeSamples.coerceAtLeast(1),
+                carColors.size, carEdge / carEdgeSamples.coerceAtLeast(1)
+            )
+        )
+        assertTrue("close-shot soil must have many colours: ${soilColors.size}", soilColors.size > 1000)
+        assertTrue("close-shot soil must have crisp strata/groove edges: ${soilEdge / soilEdgeSamples.coerceAtLeast(1)}",
+            soilEdge / soilEdgeSamples.coerceAtLeast(1) > 2.3f)
+        assertTrue("car paint must be richly shaded: ${carColors.size}", carColors.size > 900)
+        assertTrue("car must have crisp panel/detail edges: ${carEdge / carEdgeSamples.coerceAtLeast(1)}",
+            carEdge / carEdgeSamples.coerceAtLeast(1) > 1.3f)
     }
 
     @Test

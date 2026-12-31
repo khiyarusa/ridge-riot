@@ -204,6 +204,49 @@ class GatePhysicsTest {
     }
 
     @Test
+    fun realDrivenJumpFlipEndsRunSettlesAndStops() {
+        val world = GameWorld(meadow, CarProfile.MIDNIGHT)
+        world.startRun()
+        val startX = 380f
+        world.car.teleport(
+            startX, meadow.surfaceY(startX) - Car.WHEEL_Y - Car.WHEEL_RADIUS,
+            0f, 20f, 0f
+        )
+        var maxAir = 0f
+        var maxRot = 0f
+        var steps = 0
+        while (world.state == GameState.RUNNING && steps < 120 * 8) {
+            val airborne = world.car.isAirborne
+            world.update(
+                1f / 120f,
+                if (airborne) 0f else 1f,
+                if (airborne) 0.5f else 0f,
+                18f, 8f
+            )
+            maxAir = maxOf(maxAir, world.car.airborneTime)
+            maxRot = maxOf(maxRot, abs(world.car.airRotation))
+            steps++
+        }
+        assertEquals("driven jump must crash", GameState.CRASHED, world.state)
+        assertEquals("real driven flip cause", CrashCause.FLIP, world.crashCause)
+        assertTrue("air time >1.4s: $maxAir", maxAir > 1.4f)
+        assertTrue("rotation > pi: $maxRot", maxRot > PI.toFloat())
+        val crashTime = world.crashAt
+        repeat(360) { world.update(1f / 120f, 0f, 0f, 18f, 8f) }
+        val car = world.car
+        val fx = car.x; val fy = car.y; val fa = car.angle
+        repeat(120) { world.update(1f / 120f, 1f, 0f, 18f, 8f) }
+        assertTrue("driven flip wreck stops: dx=${abs(car.x - fx)}",
+            abs(car.x - fx) < 0.001f && abs(car.y - fy) < 0.001f && abs(car.angle - fa) < 0.001f)
+        assertTrue("driven flip wreck rests on ground", car.restOnTerrain() && car.speed < 0.001f)
+        println(
+            "PHYS_EVIDENCE real_flip cause=%s crashAt=%.2fs airTime=%.2fs rotation=%.2frad finalSpeed=%.3fm/s restOnTerrain=%s".format(
+                world.crashCause, crashTime, maxAir, maxRot, car.speed, car.restOnTerrain()
+            )
+        )
+    }
+
+    @Test
     fun wheelspinThresholdAndDustAreProportionalToThrottle() {
         val terrain = Terrain(2024, Biome.MEADOW)
         fun run(gas: Float): Triple<Float, Int, Int> {
