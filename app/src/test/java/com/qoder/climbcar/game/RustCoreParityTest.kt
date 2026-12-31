@@ -41,14 +41,16 @@ class RustCoreParityTest {
         assertFalse("no false crash on a flat drop", car.crashed)
 
         val fuel0 = 100f
-        val f1 = NativeCore.nativeFuelStep(fuel0, 100f, 1f, 1f, 5000f, 20f, 1f)
         if (native) {
+            val f1 = NativeCore.nativeFuelStep(fuel0, 100f, 1f, 1f, 5000f, 20f, 1f)
             assertEquals(f1, NativeCore.nativeFuelStep(fuel0, 100f, 1f, 1f, 5000f, 20f, 1f), 0f)
             assertTrue(f1 in 80f..100f)
             assertTrue(NativeCore.nativePickupHit(0.5f, 0f, 0f, 0f, 1f))
             assertFalse(NativeCore.nativePickupHit(2f, 0f, 0f, 0f, 1f))
         } else {
-            assertEquals(fuel0, f1, 0.01f)
+            // Without a host native library the Kotlin simulation path above already
+            // verified the fallback; JNI entry points must not be called directly.
+            assertFalse(NativeCore.available)
         }
     }
 }

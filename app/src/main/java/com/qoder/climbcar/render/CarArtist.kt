@@ -11,6 +11,7 @@ import android.graphics.Shader
 import com.qoder.climbcar.game.Car
 import com.qoder.climbcar.game.CarProfile
 import com.qoder.climbcar.game.Terrain
+import com.qoder.climbcar.game.Tuning
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -210,10 +211,13 @@ class CarArtist {
         showShadow: Boolean = true,
         braking: Boolean = false,
         detail: Float = 1f,
-        time: Float = 0f
+        time: Float = 0f,
+        tuning: Tuning = Tuning()
     ) {
         prepare(profile)
         val d = detail.coerceIn(0.35f, 1.6f)
+        val lift = tuning.suspension.coerceIn(0, 4) * 0.020f
+        val wheelScale = 1f + tuning.tires.coerceIn(0, 4) * 0.020f
 
         if (showShadow) {
             val groundY = terrain.surfaceY(car.x)
@@ -252,24 +256,154 @@ class CarArtist {
                 (car.frontCompression - car.rearCompression) * 0.05f
             ).coerceIn(-0.055f, 0.055f)
 
-        // Body shell first, then the wheel arches are cut out of it, then the
-        // wheels sit inside those openings.  That is what lets the whole rim,
-        // brake disc and tyre lettering stay visible instead of hiding the top
-        // half behind a flat side panel.
+        // Suspension upgrades visibly lift the chassis relative to the wheels.
+        canvas.save()
+        canvas.translate(0f, -lift)
         canvas.save()
         canvas.rotate(lean * 180f / PI.toFloat(), 0f, 0.12f)
         drawBodyShell(canvas, car, profile, braking, d, time)
         canvas.restore()
 
-        drawWheelWell(canvas, Car.REAR_X, rearY, profile, d)
-        drawWheelWell(canvas, Car.FRONT_X, frontY, profile, d)
+        drawWheelWell(canvas, Car.REAR_X, rearY + lift, profile, d)
+        drawWheelWell(canvas, Car.FRONT_X, frontY + lift, profile, d)
         drawBodyTrim(canvas, profile, braking, d)
-        drawWheel(canvas, Car.REAR_X, rearY, car.wheelSpinRear, car.wheelOmegaRear, d)
-        drawWheel(canvas, Car.FRONT_X, frontY, car.wheelSpinFront, car.wheelOmegaFront, d)
+        canvas.restore()
 
+        canvas.save()
+        canvas.translate(Car.REAR_X, rearY)
+        canvas.scale(wheelScale, wheelScale)
+        canvas.translate(-Car.REAR_X, -rearY)
+        drawWheel(canvas, Car.REAR_X, rearY, car.wheelSpinRear, car.wheelOmegaRear, d)
+        canvas.restore()
+        canvas.save()
+        canvas.translate(Car.FRONT_X, frontY)
+        canvas.scale(wheelScale, wheelScale)
+        canvas.translate(-Car.FRONT_X, -frontY)
+        drawWheel(canvas, Car.FRONT_X, frontY, car.wheelSpinFront, car.wheelOmegaFront, d)
+        canvas.restore()
+
+        drawUpgrades(canvas, profile, tuning, lift, d, braking)
         drawMudFlaps(canvas, d)
 
         canvas.restore()
+    }
+
+    /** Visible bolt-on parts for the four garage upgrade lines. */
+    private fun drawUpgrades(
+        canvas: Canvas,
+        profile: CarProfile,
+        tuning: Tuning,
+        lift: Float,
+        d: Float,
+        braking: Boolean
+    ) {
+        val engine = tuning.engine.coerceIn(0, 4)
+        val tires = tuning.tires.coerceIn(0, 4)
+        val suspension = tuning.suspension.coerceIn(0, 4)
+        val fuel = tuning.fuel.coerceIn(0, 4)
+
+        // Tyres: fender flares + chunky tread lugs grow with the tyre line.
+        if (tires > 0) {
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeCap = Paint.Cap.ROUND
+            stroke.strokeWidth = 0.045f + tires * 0.010f
+            stroke.color = profile.bodyShadow
+            for (cx in floatArrayOf(Car.REAR_X, Car.FRONT_X)) {
+                rect.set(cx - 0.42f, -0.02f - lift, cx + 0.42f, 0.76f - lift)
+                canvas.drawArc(rect, 188f, 164f, false, stroke)
+            }
+            if (d > 0.55f) {
+                stroke.strokeWidth = 0.022f
+                stroke.color = profile.bodyLight
+                for (cx in floatArrayOf(Car.REAR_X, Car.FRONT_X)) {
+                    rect.set(cx - 0.37f, -0.005f - lift, cx + 0.37f, 0.73f - lift)
+                    canvas.drawArc(rect, 196f, 148f, false, stroke)
+                }
+            }
+        }
+
+        // Suspension: reservoir shocks peeking behind the wheel wells.
+        if (suspension > 0) {
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeCap = Paint.Cap.ROUND
+            stroke.strokeWidth = 0.034f
+            stroke.color = profile.accent
+            for (cx in floatArrayOf(Car.REAR_X - 0.10f, Car.FRONT_X - 0.10f)) {
+                canvas.drawLine(cx, 0.02f - lift, cx + 0.05f, -0.18f - lift, stroke)
+            }
+            fill.color = profile.accent
+            canvas.drawCircle(Car.FRONT_X - 0.04f, -0.20f - lift, 0.040f, fill)
+        }
+
+        // Engine: bull bar + auxiliary lamps, hood scoop, boost pipes.
+        if (engine > 0) {
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeCap = Paint.Cap.ROUND
+            stroke.strokeWidth = 0.050f
+            stroke.color = 0xFF2E353D.toInt()
+            canvas.drawLine(1.04f, -0.08f, 1.07f, 0.30f, stroke)
+            canvas.drawLine(1.07f, -0.04f, 1.14f, 0.02f, stroke)
+            val lamps = 1 + engine.coerceAtMost(4)
+            for (i in 0 until lamps) {
+                val ly = -0.02f + i * 0.085f
+                fill.color = 0xFF232A31.toInt()
+                canvas.drawCircle(1.085f, ly, 0.050f, fill)
+                fill.color = 0xFFFFF2B0.toInt()
+                canvas.drawCircle(1.085f, ly, 0.034f, fill)
+                fill.color = 0xFFFFFFFF.toInt()
+                canvas.drawCircle(1.075f, ly - 0.010f, 0.014f, fill)
+            }
+            // Hood scoop.
+            fill.color = profile.bodyDark
+            tempPath.reset()
+            tempPath.moveTo(0.30f, -0.175f)
+            tempPath.lineTo(0.44f, -0.175f)
+            tempPath.lineTo(0.48f, -0.245f)
+            tempPath.lineTo(0.34f, -0.245f)
+            tempPath.close()
+            canvas.drawPath(tempPath, fill)
+            fill.color = 0xFF14191F.toInt()
+            rect.set(0.36f, -0.248f, 0.47f, -0.228f)
+            canvas.drawRoundRect(rect, 0.010f, 0.010f, fill)
+            if (engine >= 3) {
+                // Twin exhaust tips at the rear.
+                fill.color = 0xFFCFD7DF.toInt()
+                rect.set(-1.10f, 0.20f, -0.94f, 0.275f)
+                canvas.drawRoundRect(rect, 0.035f, 0.035f, fill)
+                fill.color = 0xFF1A1F26.toInt()
+                rect.set(-1.12f, 0.218f, -1.02f, 0.258f)
+                canvas.drawRoundRect(rect, 0.020f, 0.020f, fill)
+            }
+        }
+
+        // Fuel: roof jerry can (or twin cans at high levels) with animated slosh glint.
+        if (fuel > 0) {
+            val canCount = if (fuel >= 3) 2 else 1
+            for (i in 0 until canCount) {
+                val left = -0.42f - i * 0.02f
+                val right = -0.10f - i * 0.02f
+                rect.set(left, -0.715f, right, -0.565f)
+                fill.shader = null
+                fill.color = if (i == 0) 0xFFD94A32.toInt() else 0xFF2F8F86.toInt()
+                canvas.drawRoundRect(rect, 0.035f, 0.035f, fill)
+                fill.color = 0x22000000
+                rect.set(left + 0.02f, -0.70f, right - 0.02f, -0.635f)
+                canvas.drawRoundRect(rect, 0.018f, 0.018f, fill)
+                stroke.style = Paint.Style.STROKE
+                stroke.strokeWidth = 0.020f
+                stroke.color = 0xFF2A1B16.toInt()
+                canvas.drawLine(left + 0.05f, -0.66f, right - 0.05f, -0.60f, stroke)
+                canvas.drawLine(left + 0.05f, -0.60f, right - 0.05f, -0.66f, stroke)
+                fill.color = 0xFFF2C14E.toInt()
+                rect.set(right - 0.085f, -0.742f, right - 0.020f, -0.705f)
+                canvas.drawRoundRect(rect, 0.012f, 0.012f, fill)
+            }
+            if (d > 0.8f) {
+                fill.color = 0x55FFFFFF
+                rect.set(-0.40f, -0.705f, -0.34f, -0.585f)
+                canvas.drawRoundRect(rect, 0.012f, 0.012f, fill)
+            }
+        }
     }
 
     // ---------------------------------------------------------------- wheels

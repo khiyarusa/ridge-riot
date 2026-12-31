@@ -16,6 +16,7 @@ import com.qoder.climbcar.game.Decoration
 import com.qoder.climbcar.game.DriveMath
 import com.qoder.climbcar.game.GameState
 import com.qoder.climbcar.game.GameWorld
+import com.qoder.climbcar.game.FuelCan
 import com.qoder.climbcar.game.SurfaceKind
 import com.qoder.climbcar.game.Terrain
 import com.qoder.climbcar.game.TrackMark
@@ -112,6 +113,69 @@ class GameRenderer {
     /** Active graphics preset; GameView updates this when the player changes it. */
     var quality: QualityLevel = QualityLevel.HIGH
 
+    /**
+     * Live attract-mode background used by the menu: the same world renderer and
+     * physics, without HUD or overlays, so the title screen is literally the game
+     * playing behind the interface.
+     */
+    fun drawAttract(
+        canvas: Canvas,
+        world: GameWorld,
+        width: Float,
+        height: Float,
+        gas: Float,
+        quality: QualityLevel,
+        viewMeters: Float = 9.6f
+    ) {
+        ensureFonts()
+        this.quality = quality
+        val ppm = height / viewMeters
+        val viewWidth = width / ppm
+        val biome = world.terrain.biome
+        val time = world.elapsed
+        simTime = time
+        backdrop.drawSky(
+            canvas, biome, width, height, time, world.cameraX,
+            quality.backdropLayers + 1, quality.detailScale
+        )
+        canvas.save()
+        val shakeAmount = world.shake * height * 0.012f
+        canvas.translate(
+            -world.cameraX * ppm + sin(time * 71f) * shakeAmount,
+            -world.cameraY * ppm + cos(time * 53f) * shakeAmount * 0.6f
+        )
+        canvas.scale(ppm, ppm)
+        val left = world.cameraX - 2f
+        val right = world.cameraX + viewWidth + 2f
+        drawTerrain(canvas, world.terrain, world.cameraY, height / ppm, left, right)
+        drawDigitizedSurfaces(canvas, world.terrain, left, right, time)
+        drawDecorations(canvas, world.terrain, left, right)
+        drawTrackMarks(canvas, world.trackMarks, left, right)
+        drawGoalFlag(canvas, world, left, right)
+        drawDistanceSigns(canvas, world, left, right)
+        drawCoins(canvas, world, left, right)
+        drawFuelCans(canvas, world, left, right)
+        drawCrates(canvas, world)
+        drawParticles(canvas, world)
+        carArtist.draw(
+            canvas, world.car, world.terrain, world.profile,
+            showShadow = quality.shadows,
+            braking = false,
+            detail = quality.detailScale,
+            time = time,
+            tuning = world.tuning
+        )
+        drawPopups(canvas, world)
+        canvas.restore()
+        backdrop.drawColorGrade(canvas, biome, width, height, quality.gradeStrength)
+        backdrop.drawWeather(canvas, biome, width, height, time, quality.weatherScale)
+        foreground.draw(
+            canvas, biome, width, height, time, world.cameraX,
+            quality.detailScale * 0.9f
+        )
+        drawVignette(canvas, width, height)
+    }
+
     fun draw(
         canvas: Canvas,
         world: GameWorld,
@@ -153,6 +217,7 @@ class GameRenderer {
         drawGoalFlag(canvas, world, left, right)
         drawDistanceSigns(canvas, world, left, right)
         drawCoins(canvas, world, left, right)
+        drawFuelCans(canvas, world, left, right)
         drawCrates(canvas, world)
         drawParticles(canvas, world)
         carArtist.draw(
@@ -163,7 +228,8 @@ class GameRenderer {
             showShadow = quality.shadows,
             braking = brake > 0.02f,
             detail = quality.detailScale,
-            time = time
+            time = time,
+            tuning = world.tuning
         )
         drawPopups(canvas, world)
 
@@ -1241,6 +1307,63 @@ class GameRenderer {
 
     // ------------------------------------------------------------ particles
 
+    /** Glinting jerry cans with a soft ground shadow and pulsing refuel halo. */
+    private fun drawFuelCans(canvas: Canvas, world: GameWorld, left: Float, right: Float) {
+        for (i in world.fuelCans.indices) {
+            val can = world.fuelCans[i]
+            if (can.collected || can.x < left || can.x > right) continue
+            val bob = sin(simTime * 2.4f + can.x * 0.4f) * 0.07f
+            val groundY = world.terrain.surfaceY(can.x)
+            fill.shader = null
+            fill.color = 0x55000000
+            canvas.drawOval(can.x - 0.46f, groundY - 0.02f, can.x + 0.46f, groundY + 0.18f, fill)
+            val pulse = 0.5f + 0.5f * sin(simTime * 3.2f + can.x)
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeWidth = 0.035f
+            stroke.color = Color.argb((50 + pulse * 70).toInt(), 124, 255, 178)
+            rect.set(can.x - 0.62f, groundY - 0.10f, can.x + 0.62f, groundY + 0.24f)
+            canvas.drawOval(rect, stroke)
+            canvas.save()
+            canvas.translate(can.x, can.y + bob)
+            canvas.rotate(sin(simTime * 1.7f + can.x) * 4f)
+            // Can body.
+            fill.color = 0xFF1F7A4D.toInt()
+            rect.set(-0.30f, -0.34f, 0.30f, 0.36f)
+            canvas.drawRoundRect(rect, 0.10f, 0.10f, fill)
+            fill.color = 0xFF2FA866.toInt()
+            rect.set(-0.26f, -0.30f, 0.26f, 0.18f)
+            canvas.drawRoundRect(rect, 0.08f, 0.08f, fill)
+            fill.color = 0xFF145C39.toInt()
+            rect.set(-0.30f, 0.20f, 0.30f, 0.36f)
+            canvas.drawRoundRect(rect, 0.08f, 0.08f, fill)
+            // Cap + handle.
+            fill.color = 0xFFFFC857.toInt()
+            rect.set(0.08f, -0.44f, 0.24f, -0.32f)
+            canvas.drawRoundRect(rect, 0.04f, 0.04f, fill)
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeWidth = 0.060f
+            stroke.color = 0xFF145C39.toInt()
+            rect.set(-0.24f, -0.46f, 0.06f, -0.26f)
+            canvas.drawArc(rect, 190f, 160f, false, stroke)
+            // Fuel drop emblem with highlight sweep.
+            fill.color = 0xFFFFF3D6.toInt()
+            tempPath.reset()
+            tempPath.moveTo(0f, -0.18f)
+            tempPath.quadTo(0.17f, 0.05f, 0f, 0.17f)
+            tempPath.quadTo(-0.17f, 0.05f, 0f, -0.18f)
+            tempPath.close()
+            canvas.drawPath(tempPath, fill)
+            fill.color = 0xFF2FA866.toInt()
+            canvas.drawCircle(-0.035f, 0.055f, 0.040f, fill)
+            val sweep = ((simTime * 0.8f + i * 0.27f) % 1f)
+            stroke.strokeWidth = 0.032f
+            stroke.color = Color.argb((160 * (1f - sweep)).toInt(), 255, 255, 255)
+            rect.set(-0.28f, -0.34f + sweep * 0.66f, 0.28f, -0.20f + sweep * 0.66f)
+            canvas.drawLine(-0.22f, -0.26f + sweep * 0.66f, 0.22f, -0.30f + sweep * 0.66f, stroke)
+            canvas.restore()
+        }
+    }
+
     private fun drawParticles(canvas: Canvas, world: GameWorld) {
         val dust = when (world.terrain.biome) {
             Biome.MEADOW -> 0xFFC9A77A.toInt()
@@ -1490,12 +1613,20 @@ class GameRenderer {
         stroke.color = 0x33FFFFFF
         canvas.drawRoundRect(rect, height * 0.040f, height * 0.040f, stroke)
 
-        textBlack.color = CORAL
+        val outOfFuel = world.crashCause == CrashCause.FUEL
+        textBlack.color = if (outOfFuel) GOLD else CORAL
         textBlack.textAlign = Paint.Align.CENTER
         textBlack.textSize = height * 0.082f
-        canvas.drawText(Fa.text("داغون شدی!"), width / 2f, top + panelH * 0.135f, textBlack)
+        canvas.drawText(
+            Fa.text(if (outOfFuel) "سوخت تموم شد!" else "داغون شدی!"),
+            width / 2f, top + panelH * 0.135f, textBlack
+        )
 
         val reason = when (world.crashCause) {
+            CrashCause.FUEL -> Loc.pick(
+                "باک خالی شد؛ جری‌کن‌های سبز مسیر رو جمع کن تا بیشتر بری.",
+                "Tank ran dry; grab the green jerry cans on the trail to go further."
+            )
             CrashCause.ROOF -> Loc.pick(
                 "سقف خورد زمین. ماشین و غرورت هر دو داغون؛ گند زدی، داداش.",
                 "Roof hit the dirt. Car and pride are both wrecked; that one was rough."
