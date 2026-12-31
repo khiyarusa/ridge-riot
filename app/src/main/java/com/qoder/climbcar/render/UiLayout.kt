@@ -21,6 +21,8 @@ class MenuLayout(
     val musicToggle: RectF,
     val resetTutorial: RectF,
     val resetProgress: RectF,
+    val saveExport: RectF,
+    val saveImport: RectF,
     val guidePrev: RectF,
     val guideNext: RectF,
     val homeProfile: RectF,
@@ -269,12 +271,21 @@ object UiLayout {
 
         val resetTop = height * 0.665f
         val resetW = (leftColRight - contentLeft - height * 0.012f) / 2f
-        val resetTutorial = RectF(contentLeft, resetTop, contentLeft + resetW, resetTop + height * 0.070f)
+        val resetTutorial = RectF(contentLeft, resetTop, contentLeft + resetW, resetTop + height * 0.060f)
         val resetProgress = RectF(
             contentLeft + resetW + height * 0.012f,
             resetTop,
             leftColRight,
-            resetTop + height * 0.070f
+            resetTop + height * 0.060f
+        )
+        val saveTop = height * 0.585f
+        val saveW = (leftColRight - contentLeft - height * 0.012f) / 2f
+        val saveExport = RectF(contentLeft, saveTop, contentLeft + saveW, saveTop + height * 0.058f)
+        val saveImport = RectF(
+            contentLeft + saveW + height * 0.012f,
+            saveTop,
+            leftColRight,
+            saveTop + height * 0.058f
         )
 
         // RTL paging: "previous" sits on the right, "next" on the left.
@@ -329,6 +340,8 @@ object UiLayout {
             musicToggle = musicToggle,
             resetTutorial = resetTutorial,
             resetProgress = resetProgress,
+            saveExport = saveExport,
+            saveImport = saveImport,
             guidePrev = guidePrev,
             guideNext = guideNext,
             homeProfile = homeProfile,

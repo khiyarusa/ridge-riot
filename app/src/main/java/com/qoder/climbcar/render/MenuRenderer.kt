@@ -2550,6 +2550,8 @@ class MenuRenderer {
 
         drawSmallButton(canvas, layout.resetTutorial, "آموزش از اول", height)
         drawSmallButton(canvas, layout.resetProgress, "پاک کردن پیشرفت", height)
+        drawSmallButton(canvas, layout.saveExport, Loc.pick("خروجی سیو", "Export save"), height)
+        drawSmallButton(canvas, layout.saveImport, Loc.pick("ورود سیو", "Import save"), height)
 
         val qualityTop = layout.qualityChips[0].top
         text.textAlign = Paint.Align.RIGHT

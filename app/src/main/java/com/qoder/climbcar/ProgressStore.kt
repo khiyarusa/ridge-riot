@@ -21,6 +21,7 @@ import com.qoder.climbcar.game.PlayerStats
 import com.qoder.climbcar.game.TrackCodec
 import com.qoder.climbcar.game.Tuning
 import com.qoder.climbcar.game.UpgradePart
+import com.qoder.climbcar.save.SaveCodec
 import com.qoder.climbcar.save.SaveData
 import com.qoder.climbcar.save.SaveFiles
 import com.qoder.climbcar.save.SaveMigration
@@ -35,7 +36,7 @@ class ProgressStore(context: Context) {
 
     private val dir = context.filesDir
     private val legacy = context.getSharedPreferences(LEGACY_FILE, Context.MODE_PRIVATE)
-    private val data: SaveData
+    private var data: SaveData
 
     init {
         val loaded = SaveFiles.load(dir)
@@ -186,6 +187,34 @@ class ProgressStore(context: Context) {
     }
 
     fun ledger(): List<String> = data.ledger.toList()
+
+    /** Offline full save backup as checksummed text (v2 format). */
+    fun exportSave(): String = SaveCodec.encode(data)
+
+    /**
+     * Imports a checksummed save backup. Invalid/corrupt input returns false and
+     * leaves the current progress untouched; valid input replaces the snapshot
+     * atomically (primary + rotated backup).
+     */
+    fun importSave(text: String?): Boolean {
+        val decoded = SaveCodec.decode(text?.trim()) ?: return false
+        data = decoded.copy(
+            coins = max(0, decoded.coins),
+            gems = max(0, decoded.gems),
+            ownedCars = decoded.ownedCars.toMutableSet().also { it.add(CarProfile.CORAL.id) },
+            selectedCar = decoded.selectedCar,
+            upgrades = decoded.upgrades.mapValues { it.value.coerceIn(0, 10) }.toMutableMap(),
+            stageStars = decoded.stageStars.mapValues { it.value.coerceIn(0, 5) }.toMutableMap(),
+            cosmetics = decoded.cosmetics.toMutableMap(),
+            history = decoded.history.takeLast(20).toMutableList(),
+            ledger = decoded.ledger.takeLast(40).toMutableList(),
+            customTracks = decoded.customTracks.takeLast(5).toMutableList()
+        )
+        if (!isCarOwned(data.selectedCar)) data.selectedCar = CarProfile.CORAL.id
+        if (!isBiomeUnlocked(Biome.byId(data.selectedBiome))) data.selectedBiome = Biome.MEADOW.id
+        persist()
+        return true
+    }
 
     fun customTracks(): List<CustomTrack> = data.customTracks.mapNotNull { TrackCodec.decode(it) }
 

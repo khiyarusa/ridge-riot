@@ -191,6 +191,13 @@ object Loc {
         "ذخیره / اشتراک" to "Save / share",
         "مسیر ذخیره و کد اشتراکش کپی شد" to "Track saved and share code copied",
 
+        "خروجی سیو" to "Export save",
+        "ورود سیو" to "Import save",
+        "کد پشتیبان سیو کپی شد" to "Save backup code copied",
+        "کپی نشد؛ دوباره امتحان کن" to "Copy failed; try again",
+        "سیو با موفقیت برگشت" to "Save imported successfully",
+        "کد سیو معتبر نیست" to "That save code is not valid",
+
         // Achievements
         "اولین گاز" to "First Throttle",
         "۵۰ متر اول رو بزن." to "Clear the first 50 m.",

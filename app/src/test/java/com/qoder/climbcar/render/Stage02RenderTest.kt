@@ -110,7 +110,8 @@ class Stage02RenderTest {
                 menu.sensitivityChips + listOf(
                     menu.start, menu.sound, menu.coinPill, menu.bestPill, menu.editName,
                     menu.soundToggle, menu.hapticsToggle, menu.musicToggle, menu.languageToggle,
-                    menu.resetTutorial, menu.resetProgress, menu.guidePrev, menu.guideNext,
+                    menu.resetTutorial, menu.resetProgress, menu.saveExport, menu.saveImport,
+                    menu.guidePrev, menu.guideNext,
                     menu.homeProfile, menu.homeDaily
                 )
             for (r in rects) {

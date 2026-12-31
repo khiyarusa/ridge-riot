@@ -1378,6 +1378,37 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                     }
 
                     layout.resetProgress.contains(x, y) -> showResetDialog()
+                    layout.saveExport.contains(x, y) -> {
+                        try {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("Ridge Riot save", store.exportSave()))
+                            sound.playUnlock()
+                            showMessage(Loc.pick("کد پشتیبان سیو کپی شد", "Save backup code copied"))
+                        } catch (_: Throwable) {
+                            sound.playClick()
+                            showMessage(Loc.pick("کپی نشد؛ دوباره امتحان کن", "Copy failed; try again"))
+                        }
+                    }
+                    layout.saveImport.contains(x, y) -> {
+                        val text = try {
+                            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                            val clip = cm?.primaryClip
+                            if (clip != null && clip.itemCount > 0) clip.getItemAt(0).coerceToText(context).toString() else null
+                        } catch (_: Throwable) {
+                            null
+                        }
+                        if (store.importSave(text)) {
+                            refreshProfile()
+                            applyQuality()
+                            attractDirty = true
+                            sound.playUnlock()
+                            haptics.playPattern("badge")
+                            showMessage(Loc.pick("سیو با موفقیت برگشت", "Save imported successfully"))
+                        } else {
+                            sound.playClick()
+                            showMessage(Loc.pick("کد سیو معتبر نیست", "That save code is not valid"))
+                        }
+                    }
                     else -> {
                         val a11yIndex = layout.a11yIndexAt(x, y)
                         if (a11yIndex >= 0) {

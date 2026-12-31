@@ -2,6 +2,16 @@ package com.qoder.climbcar.i18n
 
 import com.qoder.climbcar.game.Achievements
 import com.qoder.climbcar.game.Biome
+import com.qoder.climbcar.game.ColorblindMode
+import com.qoder.climbcar.game.DayPhase
+import com.qoder.climbcar.game.DecalStyle
+import com.qoder.climbcar.game.GameMode
+import com.qoder.climbcar.game.Hazard
+import com.qoder.climbcar.game.HelmetStyle
+import com.qoder.climbcar.game.ModeRules
+import com.qoder.climbcar.game.OutfitStyle
+import com.qoder.climbcar.game.RoofCargoStyle
+import com.qoder.climbcar.game.WheelStyle
 import com.qoder.climbcar.game.CarProfile
 import com.qoder.climbcar.game.Daily
 import com.qoder.climbcar.render.Fa
@@ -48,6 +58,15 @@ class LocTest {
         CarProfile.values().forEach { values += it.label }
         QualityLevel.values().forEach { values += it.label; values += it.description }
         MenuTab.values().forEach { values += it.label }
+        GameMode.values().forEach { values += it.label; values += it.labelEn; values += ModeRules.config(it).description }
+        Hazard.values().forEach { values += it.label }
+        DayPhase.values().forEach { values += it.label }
+        ColorblindMode.values().forEach { values += it.label }
+        DecalStyle.values().forEach { values += it.label }
+        WheelStyle.values().forEach { values += it.label }
+        RoofCargoStyle.values().forEach { values += it.label }
+        HelmetStyle.values().forEach { values += it.label }
+        OutfitStyle.values().forEach { values += it.label }
         Achievements.ALL.forEach { values += it.title; values += it.description; values += it.badge }
         for (day in 0L..13L) {
             val c = Daily.of(day)
