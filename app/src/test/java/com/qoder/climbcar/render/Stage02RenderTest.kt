@@ -11,6 +11,7 @@ import com.qoder.climbcar.game.DailySnapshot
 import com.qoder.climbcar.game.GameWorld
 import com.qoder.climbcar.game.PlayerStats
 import com.qoder.climbcar.game.Terrain
+import com.qoder.climbcar.game.Tuning
 import com.qoder.climbcar.i18n.Loc
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -62,7 +63,8 @@ class Stage02RenderTest {
         guidePage = 0,
         message = null,
         messageLife = 0f,
-        english = english
+        english = english,
+        tuning = Tuning(engine = 2, tires = 2, suspension = 1, fuel = 2)
     )
 
     private fun nonBlank(bitmap: Bitmap): Int {
@@ -155,8 +157,12 @@ class Stage02RenderTest {
         world.startRun()
         repeat(240) { world.update(1f / 120f, 0.8f, 0f, 18f, 8f) }
         val data = menuData(Biome.MEADOW, QualityLevel.HIGH, false)
+        val attract = GameWorld(Terrain(2024, Biome.MEADOW), CarProfile.MIDNIGHT, data.tuning)
+        attract.startRun()
+        repeat(240) { attract.update(1f / 120f, 0.72f, 0f, 18f, 8f) }
         // Warm up JIT + native Skia paths.
         repeat(4) { menu.draw(canvas, data, w.toFloat(), h.toFloat(), 3f + it * 0.1f) }
+        repeat(4) { menu.draw(canvas, data, w.toFloat(), h.toFloat(), 3f + it * 0.1f, attract) }
         repeat(4) { game.draw(canvas, world, w.toFloat(), h.toFloat(), 0.8f, 0f, 8.4f, null, null, QualityLevel.HIGH) }
 
         val frames = 24
@@ -164,12 +170,17 @@ class Stage02RenderTest {
         repeat(frames) { menu.draw(canvas, data, w.toFloat(), h.toFloat(), 4f + it * 0.1f) }
         val menuMs = (System.nanoTime() - menuStart) / 1_000_000.0 / frames
 
+        var liveStart = System.nanoTime()
+        repeat(frames) { menu.draw(canvas, data, w.toFloat(), h.toFloat(), 4f + it * 0.1f, attract) }
+        val liveMs = (System.nanoTime() - liveStart) / 1_000_000.0 / frames
+
         var gameStart = System.nanoTime()
         repeat(frames) { game.draw(canvas, world, w.toFloat(), h.toFloat(), 0.8f, 0f, 8.4f, null, null, QualityLevel.HIGH) }
         val gameMs = (System.nanoTime() - gameStart) / 1_000_000.0 / frames
 
-        println("RENDER_BENCH host_software 1280x720 menu_ms_per_frame=%.3f game_ms_per_frame=%.3f".format(menuMs, gameMs))
+        println("RENDER_BENCH host_software 1280x720 menu_ms_per_frame=%.3f live_menu_ms_per_frame=%.3f game_ms_per_frame=%.3f".format(menuMs, liveMs, gameMs))
         assertTrue("menu frame $menuMs ms", menuMs > 0.0 && menuMs < 250.0)
+        assertTrue("live menu frame $liveMs ms", liveMs > 0.0 && liveMs < 300.0)
         assertTrue("game frame $gameMs ms", gameMs > 0.0 && gameMs < 250.0)
     }
 }

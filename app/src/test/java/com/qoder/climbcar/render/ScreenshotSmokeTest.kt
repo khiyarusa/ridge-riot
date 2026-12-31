@@ -12,6 +12,7 @@ import com.qoder.climbcar.game.GameState
 import com.qoder.climbcar.game.GameWorld
 import com.qoder.climbcar.game.PlayerStats
 import com.qoder.climbcar.game.Terrain
+import com.qoder.climbcar.game.Tuning
 import com.qoder.climbcar.i18n.Loc
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -89,12 +90,30 @@ class ScreenshotSmokeTest {
             guidePage = 0,
             message = null,
             messageLife = 0f,
-            english = english
+            english = english,
+            tuning = Tuning(engine = 2, tires = 2, suspension = 1, fuel = 2)
         )
     }
 
+    private fun attractWorld(data: MenuData, seconds: Float): GameWorld {
+        val world = GameWorld(
+            Terrain(2024 + data.biome.seedOffset, data.biome),
+            data.profile,
+            data.tuning
+        )
+        world.startRun()
+        val steps = (seconds * 60f).toInt()
+        for (i in 0 until steps) {
+            if (world.state != GameState.RUNNING) break
+            world.update(1f / 60f, 0.72f, 0f, 18f, 8f)
+        }
+        return world
+    }
+
     private fun drawMenu(canvas: Canvas, tab: MenuTab, english: Boolean, w: Int, h: Int) {
-        MenuRenderer().draw(canvas, menuData(tab, english), w.toFloat(), h.toFloat(), 3.4f)
+        val data = menuData(tab, english)
+        val live = attractWorld(data, 4.4f)
+        MenuRenderer().draw(canvas, data, w.toFloat(), h.toFloat(), 3.4f, live)
     }
 
     private fun readyWorld(biome: Biome): GameWorld {
@@ -191,5 +210,97 @@ class ScreenshotSmokeTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun rendersAllOtherMenuTabsAtPhoneSize() {
+        val outDir = File(System.getProperty("ridge.screenshot.dir") ?: "build/screenshots")
+        val w = 1280
+        val h = 720
+        val tabs = listOf(
+            MenuTab.PROFILE to "profile",
+            MenuTab.SETTINGS to "settings",
+            MenuTab.ACHIEVEMENTS to "badges",
+            MenuTab.GUIDE to "guide"
+        )
+        for (locale in listOf("fa", "en")) {
+            val english = locale == "en"
+            for ((tab, name) in tabs) {
+                val data = menuData(tab, english)
+                val live = attractWorld(data, 3.0f)
+                save(render(locale, w, h) { canvas ->
+                    MenuRenderer().draw(canvas, data, w.toFloat(), h.toFloat(), 3.4f, live)
+                }.let { Shot("$locale-$name-${w}x$h", it.bitmap) }, outDir)
+            }
+        }
+    }
+
+    @Test
+    fun rendersGifFramesForMenuGarageGameplay() {
+        val outDir = File(System.getProperty("ridge.gif.dir") ?: "build/gif-frames")
+        val w = 640
+        val h = 360
+        val frames = 14
+        // Menu and garage: 14 frames of the live attract world + animated UI.
+        for (locale in listOf("fa", "en")) {
+            val english = locale == "en"
+            val data = menuData(MenuTab.HOME, english)
+            val world = attractWorld(data, 3.0f)
+            val menu = MenuRenderer()
+            val menuDir = File(outDir, "$locale-menu")
+            val garageDir = File(outDir, "$locale-garage")
+            val garage = MenuRenderer()
+            val garageData = menuData(MenuTab.GARAGE, english)
+            val garageWorld = attractWorld(garageData, 3.0f)
+            for (f in 0 until frames) {
+                val t = f / 10f
+                for (step in 0 until 2) {
+                    if (world.state == GameState.RUNNING) {
+                        world.update(1f / 20f, 0.68f + 0.08f * kotlin.math.sin(t + step), 0f, 18f, 8f)
+                    }
+                    if (garageWorld.state == GameState.RUNNING) {
+                        garageWorld.update(1f / 20f, 0.68f, 0f, 18f, 8f)
+                    }
+                }
+                render(locale, w, h) { canvas ->
+                    menu.draw(canvas, data, w.toFloat(), h.toFloat(), 3.0f + t, world)
+                }.let { saveFrame(it.bitmap, File(menuDir, "%02d.png".format(f))) }
+                render(locale, w, h) { canvas ->
+                    garage.draw(canvas, garageData, w.toFloat(), h.toFloat(), 3.4f + t, garageWorld)
+                }.let { saveFrame(it.bitmap, File(garageDir, "%02d.png".format(f))) }
+            }
+
+            // Gameplay: driven run with live physics, dust, parallax and HUD.
+            val runWorld = GameWorld(Terrain(2024, Biome.MEADOW), CarProfile.MIDNIGHT, data.tuning)
+            runWorld.startRun()
+            for (i in 0 until 150) {
+                if (runWorld.state == GameState.RUNNING) runWorld.update(1f / 60f, 0.78f, 0f, 18f, 8f)
+            }
+            val game = GameRenderer()
+            val runDir = File(outDir, "$locale-gameplay")
+            for (f in 0 until frames) {
+                for (step in 0 until 2) {
+                    if (runWorld.state == GameState.RUNNING) {
+                        runWorld.update(1f / 20f, 0.82f + 0.06f * kotlin.math.sin(f * 0.4f), 0f, 18f, 8f)
+                    }
+                }
+                render(locale, w, h) { canvas ->
+                    game.draw(
+                        canvas, runWorld, w.toFloat(), h.toFloat(), 0.82f, 0f, 8.4f,
+                        null, null, QualityLevel.HIGH
+                    )
+                }.let { saveFrame(it.bitmap, File(runDir, "%02d.png".format(f))) }
+            }
+        }
+        assertTrue("gif frames missing", File(outDir, "fa-menu/13.png").isFile())
+        assertTrue("gif frames missing", File(outDir, "en-gameplay/13.png").isFile())
+    }
+
+    private fun saveFrame(bitmap: Bitmap, file: File) {
+        file.parentFile?.mkdirs()
+        FileOutputStream(file).use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        assertTrue("${file.name} tiny", file.length() > 3_000L)
     }
 }
