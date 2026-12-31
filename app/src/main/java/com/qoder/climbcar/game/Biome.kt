@@ -3,18 +3,29 @@ package com.qoder.climbcar.game
 enum class Decoration {
     TREE,
     CACTUS,
-    PINE
+    PINE,
+    ROCK,
+    PALM,
+    NEON_POLE,
+    DEAD_TREE,
+    CRYSTAL
 }
 
 enum class Weather {
     POLLEN,
     DUST,
-    SNOW
+    SNOW,
+    RAIN,
+    FOG,
+    ASH,
+    NEON
 }
 
 /**
  * Visual + physical theme of a course.  Colours are plain Ints so the terrain and
- * game packages stay free of Android dependencies.
+ * game packages stay free of Android dependencies.  Stage 04 ships eight biomes,
+ * each with a 13-part palette, grip, weather set, decoration, hazard, ambient
+ * audio track, unlock rule and five-step goal ladder.
  */
 enum class Biome(
     val id: String,
@@ -39,7 +50,12 @@ enum class Biome(
     val cloudColor: Int,
     val decoration: Decoration,
     val weather: Weather,
-    val tagline: String
+    val tagline: String,
+    val hazard: Hazard = Hazard.NONE,
+    val defaultPhase: DayPhase = DayPhase.NOON,
+    val weatherAlt: Weather? = null,
+    val weatherVariants: List<Weather> = emptyList(),
+    val ambientTrack: String = "wind"
 ) {
     MEADOW(
         id = "meadow",
@@ -64,7 +80,11 @@ enum class Biome(
         cloudColor = 0xCCFFFFFF.toInt(),
         decoration = Decoration.TREE,
         weather = Weather.POLLEN,
-        tagline = "خاک نرم، تپه‌های شیطون"
+        tagline = "خاک نرم، تپه‌های شیطون",
+        hazard = Hazard.NONE,
+        defaultPhase = DayPhase.NOON,
+        weatherVariants = listOf(Weather.POLLEN, Weather.RAIN, Weather.FOG),
+        ambientTrack = "meadow_birds"
     ),
 
     DESERT(
@@ -90,7 +110,11 @@ enum class Biome(
         cloudColor = 0x99FFE8D6.toInt(),
         decoration = Decoration.CACTUS,
         weather = Weather.DUST,
-        tagline = "گرم و خشک، رمپ‌های کثیف"
+        tagline = "گرم و خشک، رمپ‌های کثیف",
+        hazard = Hazard.ROCKFALL,
+        defaultPhase = DayPhase.DUSK,
+        weatherVariants = listOf(Weather.DUST, Weather.FOG),
+        ambientTrack = "desert_wind"
     ),
 
     SNOW(
@@ -116,6 +140,175 @@ enum class Biome(
         cloudColor = 0xE6FFFFFF.toInt(),
         decoration = Decoration.PINE,
         weather = Weather.SNOW,
-        tagline = "لیز و خائن، ترمز یادت نره"
+        tagline = "لیز و خائن، ترمز یادت نره",
+        hazard = Hazard.ICE,
+        defaultPhase = DayPhase.DAWN,
+        weatherVariants = listOf(Weather.SNOW, Weather.FOG),
+        ambientTrack = "snow_hush"
+    ),
+
+    FOREST(
+        id = "forest",
+        label = "جنگل",
+        unlockDistance = 550f,
+        goalDistance = 750f,
+        goalReward = 80,
+        grip = 0.90f,
+        seedOffset = 303,
+        skyTop = 0xFF17332B.toInt(),
+        skyMid = 0xFF3F6E58.toInt(),
+        skyLow = 0xFFA8C98F.toInt(),
+        soilTop = 0xFF6A503A.toInt(),
+        soilMid = 0xFF493628.toInt(),
+        soilLow = 0xFF2A1E17.toInt(),
+        grassDark = 0xFF1E3A1F.toInt(),
+        grass = 0xFF3F7A32.toInt(),
+        grassLight = 0xFF79B855.toInt(),
+        ridgeFar = 0xFF6D9483.toInt(),
+        ridgeNear = 0xFF3E6353.toInt(),
+        sunColor = 0xFFE9F7C8.toInt(),
+        cloudColor = 0xBBE6F2E0.toInt(),
+        decoration = Decoration.PINE,
+        weather = Weather.FOG,
+        tagline = "مه جنگل و ریشه‌های خیس",
+        hazard = Hazard.MUD,
+        defaultPhase = DayPhase.NOON,
+        weatherVariants = listOf(Weather.FOG, Weather.RAIN, Weather.POLLEN),
+        ambientTrack = "forest_rain"
+    ),
+
+    CANYON(
+        id = "canyon",
+        label = "دره",
+        unlockDistance = 750f,
+        goalDistance = 900f,
+        goalReward = 100,
+        grip = 0.93f,
+        seedOffset = 404,
+        skyTop = 0xFF3A2438.toInt(),
+        skyMid = 0xFF9B4F4F.toInt(),
+        skyLow = 0xFFF0A868.toInt(),
+        soilTop = 0xFFB2674A.toInt(),
+        soilMid = 0xFF7D3F32.toInt(),
+        soilLow = 0xFF3E1F1C.toInt(),
+        grassDark = 0xFF5A3A2A.toInt(),
+        grass = 0xFF9B6A44.toInt(),
+        grassLight = 0xFFD2A06B.toInt(),
+        ridgeFar = 0xFFB7776A.toInt(),
+        ridgeNear = 0xFF7A4640.toInt(),
+        sunColor = 0xFFFFD08A.toInt(),
+        cloudColor = 0x99FFD9B8.toInt(),
+        decoration = Decoration.ROCK,
+        weather = Weather.DUST,
+        tagline = "صخره‌های سرخ و باد کانیون",
+        hazard = Hazard.WIND,
+        defaultPhase = DayPhase.DUSK,
+        weatherVariants = listOf(Weather.DUST, Weather.FOG, Weather.RAIN),
+        ambientTrack = "canyon_wind"
+    ),
+
+    COAST(
+        id = "coast",
+        label = "ساحل",
+        unlockDistance = 950f,
+        goalDistance = 1050f,
+        goalReward = 120,
+        grip = 0.88f,
+        seedOffset = 505,
+        skyTop = 0xFF1C5D8C.toInt(),
+        skyMid = 0xFF58B6D9.toInt(),
+        skyLow = 0xFFFDE6B8.toInt(),
+        soilTop = 0xFFD8C28E.toInt(),
+        soilMid = 0xFFA88E5E.toInt(),
+        soilLow = 0xFF5E4C30.toInt(),
+        grassDark = 0xFF3D6A4A.toInt(),
+        grass = 0xFF7FA85C.toInt(),
+        grassLight = 0xFFC7E08C.toInt(),
+        ridgeFar = 0xFF8DC5D4.toInt(),
+        ridgeNear = 0xFF4A8F9B.toInt(),
+        sunColor = 0xFFFFF4CC.toInt(),
+        cloudColor = 0xDDFFFFFF.toInt(),
+        decoration = Decoration.PALM,
+        weather = Weather.RAIN,
+        tagline = "موج و شن خیس، باد شرجی",
+        hazard = Hazard.WATER,
+        defaultPhase = DayPhase.DAWN,
+        weatherVariants = listOf(Weather.RAIN, Weather.FOG, Weather.POLLEN),
+        ambientTrack = "coast_waves"
+    ),
+
+    VOLCANO(
+        id = "volcano",
+        label = "آتشفشان",
+        unlockDistance = 1200f,
+        goalDistance = 1500f,
+        goalReward = 140,
+        grip = 0.86f,
+        seedOffset = 606,
+        skyTop = 0xFF170C12.toInt(),
+        skyMid = 0xFF55202A.toInt(),
+        skyLow = 0xFFC2502C.toInt(),
+        soilTop = 0xFF4B3B3A.toInt(),
+        soilMid = 0xFF2E2526.toInt(),
+        soilLow = 0xFF151112.toInt(),
+        grassDark = 0xFF332B26.toInt(),
+        grass = 0xFF5C4A3E.toInt(),
+        grassLight = 0xFF9A7C58.toInt(),
+        ridgeFar = 0xFF6E4B4A.toInt(),
+        ridgeNear = 0xFF3A2A2D.toInt(),
+        sunColor = 0xFFFF9A5A.toInt(),
+        cloudColor = 0x998A7A78.toInt(),
+        decoration = Decoration.DEAD_TREE,
+        weather = Weather.ASH,
+        tagline = "خاکستر داغ و رمپ‌های گدازه‌ای",
+        hazard = Hazard.LAVA,
+        defaultPhase = DayPhase.DUSK,
+        weatherVariants = listOf(Weather.ASH, Weather.FOG, Weather.DUST),
+        ambientTrack = "volcano_rumble"
+    ),
+
+    NEON(
+        id = "neon",
+        label = "شهر شبانه",
+        unlockDistance = 1500f,
+        goalDistance = 1850f,
+        goalReward = 160,
+        grip = 0.90f,
+        seedOffset = 707,
+        skyTop = 0xFF080A1C.toInt(),
+        skyMid = 0xFF24124A.toInt(),
+        skyLow = 0xFF7B2A8C.toInt(),
+        soilTop = 0xFF3A3E58.toInt(),
+        soilMid = 0xFF23263B.toInt(),
+        soilLow = 0xFF10121F.toInt(),
+        grassDark = 0xFF1D2238.toInt(),
+        grass = 0xFF3A4263.toInt(),
+        grassLight = 0xFF6A7AB0.toInt(),
+        ridgeFar = 0xFF43396E.toInt(),
+        ridgeNear = 0xFF221D45.toInt(),
+        sunColor = 0xFF9BE7FF.toInt(),
+        cloudColor = 0x667C4DFF.toInt(),
+        decoration = Decoration.NEON_POLE,
+        weather = Weather.NEON,
+        tagline = "پیچ‌های نئونی و بارون شبانه",
+        hazard = Hazard.NEON,
+        defaultPhase = DayPhase.NIGHT,
+        weatherVariants = listOf(Weather.NEON, Weather.RAIN, Weather.FOG),
+        ambientTrack = "neon_hum"
+    );
+
+    /** Five goal tiers (distance + reward + star rating) for this route. */
+    fun goalLadder(): List<BiomeGoal> = BiomeGoalLadder.forBiome(this)
+
+    /** 13-colour palette exposed as an array for matrix verification. */
+    fun palette13(): IntArray = intArrayOf(
+        skyTop, skyMid, skyLow,
+        soilTop, soilMid, soilLow,
+        grassDark, grass, grassLight,
+        ridgeFar, ridgeNear, sunColor, cloudColor
     )
+
+    companion object {
+        fun byId(id: String?): Biome = values().firstOrNull { it.id == id } ?: MEADOW
+    }
 }

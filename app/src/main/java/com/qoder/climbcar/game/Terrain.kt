@@ -12,7 +12,16 @@ import kotlin.math.sin
  * character, so the three courses feel distinct while staying deterministic for a
  * given seed.  A flat start area keeps the car from tumbling at spawn.
  */
-class Terrain(val seed: Int = 2024, val biome: Biome = Biome.MEADOW) {
+class Terrain(
+    val seed: Int = 2024,
+    val biome: Biome = Biome.MEADOW,
+    dayPhaseOverride: DayPhase? = null,
+    weatherOverride: Weather? = null
+) {
+    val environment: BiomeEnvironment = WeatherSystem.environmentFor(seed, biome, dayPhaseOverride, weatherOverride)
+    val dayPhase: DayPhase get() = environment.dayPhase
+    val weather: Weather get() = environment.weather
+    val weatherGrip: Float get() = environment.gripMultiplier
 
     class CoinSpot(val x: Float, val y: Float)
 
@@ -98,6 +107,96 @@ class Terrain(val seed: Int = 2024, val biome: Biome = Biome.MEADOW) {
             Feature(1000f, 1045f, 4.8f, KIND_RAMP),
             Feature(1080f, 1140f, 7.5f, KIND_HILL)
         )
+
+        Biome.FOREST -> listOf(
+            Feature(48f, 66f, 0.55f, KIND_BRIDGE),
+            Feature(88f, 108f, 2.6f, KIND_RAMP),
+            Feature(136f, 176f, 0.55f, KIND_WHOOPS, 8),
+            Feature(186f, 214f, 0.60f, KIND_WHOOPS, 4),
+            Feature(224f, 288f, -0.30f, KIND_MUD),
+            Feature(300f, 340f, 5.8f, KIND_HILL),
+            Feature(352f, 386f, 4.2f, KIND_RAMP),
+            Feature(400f, 452f, -3.4f, KIND_VALLEY),
+            Feature(486f, 548f, 8.4f, KIND_HILL),
+            Feature(570f, 596f, -0.30f, KIND_WATER),
+            Feature(620f, 666f, 4.6f, KIND_RAMP),
+            Feature(704f, 754f, -0.32f, KIND_ICE),
+            Feature(790f, 860f, 8.8f, KIND_HILL),
+            Feature(910f, 944f, 3.8f, KIND_RAMP),
+            Feature(1000f, 1058f, 7.0f, KIND_HILL)
+        )
+
+        Biome.CANYON -> listOf(
+            Feature(50f, 64f, 0.55f, KIND_BRIDGE),
+            Feature(84f, 108f, 4.2f, KIND_RAMP),
+            Feature(126f, 170f, 0.45f, KIND_WHOOPS, 7),
+            Feature(188f, 248f, 8.2f, KIND_HILL),
+            Feature(262f, 300f, 5.6f, KIND_RAMP),
+            Feature(316f, 378f, -5.8f, KIND_VALLEY),
+            Feature(398f, 452f, 9.4f, KIND_HILL),
+            Feature(468f, 496f, -0.30f, KIND_MUD),
+            Feature(520f, 566f, 5.0f, KIND_RAMP),
+            Feature(584f, 612f, -0.30f, KIND_WATER),
+            Feature(650f, 720f, 8.6f, KIND_HILL),
+            Feature(760f, 806f, 5.8f, KIND_RAMP),
+            Feature(850f, 900f, -4.8f, KIND_VALLEY),
+            Feature(940f, 1000f, 7.8f, KIND_HILL),
+            Feature(1040f, 1090f, 5.4f, KIND_RAMP)
+        )
+
+        Biome.COAST -> listOf(
+            Feature(46f, 68f, 0.55f, KIND_BRIDGE),
+            Feature(90f, 116f, 2.4f, KIND_RAMP),
+            Feature(132f, 166f, 0.50f, KIND_WHOOPS, 6),
+            Feature(180f, 224f, -0.34f, KIND_WATER),
+            Feature(240f, 292f, 6.2f, KIND_HILL),
+            Feature(304f, 332f, 4.0f, KIND_RAMP),
+            Feature(344f, 382f, -0.30f, KIND_MUD),
+            Feature(396f, 452f, -4.2f, KIND_VALLEY),
+            Feature(480f, 540f, 7.4f, KIND_HILL),
+            Feature(560f, 596f, 4.8f, KIND_RAMP),
+            Feature(620f, 676f, -0.32f, KIND_WATER),
+            Feature(700f, 764f, 7.8f, KIND_HILL),
+            Feature(800f, 836f, 4.4f, KIND_RAMP),
+            Feature(880f, 936f, -3.8f, KIND_VALLEY),
+            Feature(980f, 1040f, 8.0f, KIND_HILL)
+        )
+
+        Biome.VOLCANO -> listOf(
+            Feature(48f, 64f, 0.55f, KIND_BRIDGE),
+            Feature(84f, 112f, 3.8f, KIND_RAMP),
+            Feature(128f, 176f, 0.60f, KIND_WHOOPS, 7),
+            Feature(190f, 242f, 7.8f, KIND_HILL),
+            Feature(256f, 290f, 5.4f, KIND_RAMP),
+            Feature(304f, 360f, -4.6f, KIND_VALLEY),
+            Feature(376f, 424f, -0.34f, KIND_MUD),
+            Feature(442f, 506f, 9.0f, KIND_HILL),
+            Feature(522f, 560f, 5.8f, KIND_RAMP),
+            Feature(580f, 630f, -0.30f, KIND_WATER),
+            Feature(650f, 716f, 8.6f, KIND_HILL),
+            Feature(740f, 782f, 4.8f, KIND_RAMP),
+            Feature(820f, 884f, 0.75f, KIND_WHOOPS, 5),
+            Feature(910f, 976f, 9.4f, KIND_HILL),
+            Feature(1020f, 1070f, 6.0f, KIND_RAMP)
+        )
+
+        Biome.NEON -> listOf(
+            Feature(46f, 66f, 0.55f, KIND_BRIDGE),
+            Feature(84f, 112f, 3.4f, KIND_RAMP),
+            Feature(126f, 174f, 0.50f, KIND_WHOOPS, 7),
+            Feature(190f, 244f, 6.6f, KIND_HILL),
+            Feature(258f, 292f, 4.8f, KIND_RAMP),
+            Feature(308f, 354f, -0.34f, KIND_WATER),
+            Feature(372f, 422f, -4.0f, KIND_VALLEY),
+            Feature(438f, 492f, 8.0f, KIND_HILL),
+            Feature(508f, 542f, 4.6f, KIND_RAMP),
+            Feature(556f, 604f, -0.30f, KIND_ICE),
+            Feature(622f, 686f, 8.2f, KIND_HILL),
+            Feature(706f, 744f, 5.2f, KIND_RAMP),
+            Feature(764f, 812f, -0.30f, KIND_MUD),
+            Feature(838f, 902f, 8.8f, KIND_HILL),
+            Feature(940f, 990f, 5.4f, KIND_RAMP)
+        )
     }
 
     private val courseEnd: Float = features.maxOf { it.end } + 16f
@@ -106,12 +205,22 @@ class Terrain(val seed: Int = 2024, val biome: Biome = Biome.MEADOW) {
         Biome.MEADOW -> 1f
         Biome.DESERT -> 1.25f
         Biome.SNOW -> 1.35f
+        Biome.FOREST -> 1.15f
+        Biome.CANYON -> 1.42f
+        Biome.COAST -> 0.95f
+        Biome.VOLCANO -> 1.48f
+        Biome.NEON -> 1.10f
     }
 
     private val noiseWavelength: Float = when (biome) {
         Biome.MEADOW -> 34f
         Biome.DESERT -> 46f
         Biome.SNOW -> 29f
+        Biome.FOREST -> 31f
+        Biome.CANYON -> 40f
+        Biome.COAST -> 52f
+        Biome.VOLCANO -> 27f
+        Biome.NEON -> 36f
     }
 
     /** Coins laid out along the course, including little arcs over every ramp. */
@@ -148,6 +257,11 @@ class Terrain(val seed: Int = 2024, val biome: Biome = Biome.MEADOW) {
             Biome.MEADOW -> if (patch == 0) SurfaceKind.DIRT else SurfaceKind.GRASS
             Biome.DESERT -> if (patch == 0 || patch == 2) SurfaceKind.ROCK else SurfaceKind.SAND
             Biome.SNOW -> if (patch == 1) SurfaceKind.ROCK else SurfaceKind.GROUND
+            Biome.FOREST -> if (patch == 1) SurfaceKind.MUD else SurfaceKind.DIRT
+            Biome.CANYON -> if (patch == 0 || patch == 3) SurfaceKind.ROCK else SurfaceKind.DIRT
+            Biome.COAST -> if (patch == 1) SurfaceKind.SAND else SurfaceKind.GRASS
+            Biome.VOLCANO -> if (patch == 0 || patch == 2) SurfaceKind.ROCK else SurfaceKind.DIRT
+            Biome.NEON -> if (patch == 2) SurfaceKind.BRIDGE else SurfaceKind.GROUND
         }
     }
 
@@ -156,6 +270,11 @@ class Terrain(val seed: Int = 2024, val biome: Biome = Biome.MEADOW) {
             Biome.MEADOW -> floatArrayOf(76f, 128f, 214f, 292f, 348f, 404f, 574f)
             Biome.DESERT -> floatArrayOf(74f, 126f, 222f, 322f, 388f, 566f, 636f)
             Biome.SNOW -> floatArrayOf(72f, 124f, 198f, 292f, 348f, 602f, 684f)
+            Biome.FOREST -> floatArrayOf(74f, 128f, 212f, 332f, 388f, 594f, 660f)
+            Biome.CANYON -> floatArrayOf(72f, 124f, 230f, 332f, 402f, 580f, 650f)
+            Biome.COAST -> floatArrayOf(74f, 126f, 208f, 300f, 366f, 570f, 654f)
+            Biome.VOLCANO -> floatArrayOf(70f, 122f, 216f, 311f, 392f, 566f, 644f)
+            Biome.NEON -> floatArrayOf(72f, 124f, 220f, 335f, 394f, 574f, 646f)
         }
         return xs.map { x -> Destructible(x, surfaceY(x) - 0.42f) }
     }

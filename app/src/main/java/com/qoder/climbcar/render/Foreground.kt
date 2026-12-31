@@ -40,9 +40,10 @@ class Foreground {
     ) {
         val d = detail.coerceIn(0.4f, 1.5f)
         when (biome) {
-            Biome.MEADOW -> drawMeadow(canvas, width, height, time, cameraX, d)
-            Biome.DESERT -> drawDesert(canvas, width, height, time, cameraX, d)
+            Biome.MEADOW, Biome.FOREST, Biome.COAST -> drawMeadow(canvas, width, height, time, cameraX, d)
+            Biome.DESERT, Biome.CANYON, Biome.VOLCANO -> drawDesert(canvas, width, height, time, cameraX, d)
             Biome.SNOW -> drawSnow(canvas, width, height, time, cameraX, d)
+            Biome.NEON -> drawNeon(canvas, width, height, time, cameraX, d)
         }
     }
 
@@ -271,6 +272,30 @@ class Foreground {
             stroke.color = fill.color
             canvas.drawLine(x - r * 2f, y, x + r * 2f, y, stroke)
             canvas.drawLine(x, y - r * 2f, x, y + r * 2f, stroke)
+        }
+    }
+
+    private fun drawNeon(
+        canvas: Canvas,
+        width: Float,
+        height: Float,
+        time: Float,
+        cameraX: Float,
+        d: Float
+    ) {
+        fill.style = Paint.Style.FILL
+        val bars = (8 * d).toInt().coerceIn(4, 12)
+        val colours = intArrayOf(0xFF57D4FF.toInt(), 0xFFFF4FD8.toInt(), 0xFFFFC857.toInt())
+        for (i in 0 until bars) {
+            val seed = hash01(i * 4.9f + 2.2f)
+            val x = ((seed * width + time * (18f + i * 3f) - cameraX * 4f) % (width + 120f)) - 60f
+            val barW = width * (0.018f + seed * 0.030f)
+            val h = height * (0.035f + (i % 4) * 0.018f)
+            val c = colours[i % colours.size]
+            fill.color = Color.argb(42, Color.red(c), Color.green(c), Color.blue(c))
+            canvas.drawRoundRect(x, height - h, x + barW, height, h * 0.45f, h * 0.45f, fill)
+            fill.color = Color.argb(110, Color.red(c), Color.green(c), Color.blue(c))
+            canvas.drawRect(x + barW * 0.2f, height - h * 0.72f, x + barW * 0.8f, height - h * 0.62f, fill)
         }
     }
 

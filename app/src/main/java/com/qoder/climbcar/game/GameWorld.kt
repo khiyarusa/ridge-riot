@@ -177,6 +177,12 @@ class GameWorld(
     var particleScale = 1f
 
     val runGoals = RunGoals(terrain.biome.goalDistance, terrain.biome.goalReward)
+    /** Five-step per-biome goal ladder (stage 04); stars cap at three. */
+    val goalLadder: List<BiomeGoal> = terrain.biome.goalLadder()
+    @Volatile
+    var goalTier = 0
+        private set
+    val starsEarned: Int get() = goalTier.coerceAtMost(3)
     val goalDistance: Float get() = terrain.biome.goalDistance
     val goalReached: Boolean get() = runGoals.goalReached
     val goalProgress: Float get() = runGoals.progress(distance)
@@ -249,6 +255,7 @@ class GameWorld(
         crashSettled = false
         crashSettleTime = 0f
         runGoals.reset()
+        goalTier = 0
         crashAt = -10f
         state = GameState.RUNNING
         snapCamera()
@@ -321,6 +328,7 @@ class GameWorld(
             if (guard >= 30) accumulator = 0f
 
             distance = max(distance, car.x - START_X)
+            goalTier = BiomeGoalLadder.tierFor(biome, distance)
             handleGoals()
             if (car.crashed || fuel <= 0f) {
                 state = GameState.CRASHED
@@ -365,6 +373,8 @@ class GameWorld(
 
     private fun simulateStep(gas: Float, brake: Float) {
         val wasAirborne = car.isAirborne
+        val wind = WeatherSystem.windAccel(terrain.biome.hazard, terrain.biome, elapsed)
+        if (wind != 0f && !car.crashed) car.vx += wind * STEP
         car.update(STEP, gas, brake)
 
         if (state != GameState.RUNNING) return

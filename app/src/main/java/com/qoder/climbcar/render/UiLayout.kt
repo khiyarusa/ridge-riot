@@ -122,17 +122,18 @@ object UiLayout {
             tabs.add(RectF(left, dockTop, left + tabWidth, dockBottom))
         }
 
-        // Home: three compact scenic biome selectors under the header.
-        val biomeGap = height * 0.014f
-        val biomeWidth = height * 0.285f
-        val biomeTop = height * 0.108f
-        val biomeHeight = height * 0.088f
-        val biomeTotal = biomeWidth * 3f + biomeGap * 2f
-        val biomeLeft = (width - biomeTotal) / 2f
-        val biomeCards = ArrayList<RectF>(3)
-        for (i in 0 until 3) {
-            val left = biomeLeft + i * (biomeWidth + biomeGap)
-            biomeCards.add(RectF(left, biomeTop, left + biomeWidth, biomeTop + biomeHeight))
+        // Home: eight compact scenic biome selectors in two rows of four.
+        val biomeGap = height * 0.010f
+        val biomeTop = height * 0.105f
+        val biomeHeight = height * 0.072f
+        val biomeWidth = (width - margin * 2f - biomeGap * 3f) / 4f
+        val biomeCards = ArrayList<RectF>(8)
+        for (i in 0 until 8) {
+            val col = i % 4
+            val row = i / 4
+            val left = margin + col * (biomeWidth + biomeGap)
+            val top = biomeTop + row * (biomeHeight + biomeGap)
+            biomeCards.add(RectF(left, top, left + biomeWidth, top + biomeHeight))
         }
 
         // Primary play button floats above the dock.

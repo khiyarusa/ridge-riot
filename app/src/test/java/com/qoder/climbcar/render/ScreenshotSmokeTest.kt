@@ -13,6 +13,7 @@ import com.qoder.climbcar.game.CarCosmetics
 import com.qoder.climbcar.game.CarProfile
 import com.qoder.climbcar.game.DriverCosmetics
 import com.qoder.climbcar.game.CrashCause
+import com.qoder.climbcar.game.DayPhase
 import com.qoder.climbcar.game.Daily
 import com.qoder.climbcar.game.DailySnapshot
 import com.qoder.climbcar.game.GameState
@@ -392,6 +393,37 @@ class ScreenshotSmokeTest {
                 save(render(locale, w, h) { canvas ->
                     MenuRenderer().draw(canvas, data, w.toFloat(), h.toFloat(), 3.4f, live)
                 }.let { Shot("$locale-$name-${w}x$h", it.bitmap) }, outDir)
+            }
+        }
+    }
+
+    @Test
+    fun rendersStage04EightBiomesDayAndDuskFaEn() {
+        val outDir = File(System.getProperty("ridge.screenshot.dir") ?: "build/screenshots")
+        val w = 1280
+        val h = 720
+        for (locale in listOf("fa", "en")) {
+            Loc.setLocale(locale)
+            Fonts.load(context)
+            for (biome in Biome.values()) {
+                for (phase in listOf(DayPhase.NOON, DayPhase.DUSK)) {
+                    val terrain = Terrain(
+                        seed = 2024 + biome.seedOffset,
+                        biome = biome,
+                        dayPhaseOverride = phase,
+                        weatherOverride = biome.weather
+                    )
+                    val world = GameWorld(terrain, CarProfile.MIDNIGHT)
+                    world.startRun()
+                    drive(world, 2.6f, 0.66f)
+                    val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                    val c = Canvas(b)
+                    GameRenderer().draw(
+                        c, world, w.toFloat(), h.toFloat(), 0.66f, 0f, 8.4f, null, null, QualityLevel.HIGH
+                    )
+                    val tag = if (phase == DayPhase.NOON) "day" else "dusk"
+                    save(Shot("$locale-run-${biome.id}-$tag-${w}x$h", b), outDir)
+                }
             }
         }
     }

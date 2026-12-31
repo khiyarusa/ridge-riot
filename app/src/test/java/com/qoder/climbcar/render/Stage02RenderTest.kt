@@ -152,6 +152,7 @@ class Stage02RenderTest {
             assertTrue("pedal safe margin missing", game.brakeTrack.left >= h * 0.02f && game.gasTrack.right <= w - h * 0.02f)
             assertEquals(7, menu.tabs.size)
             assertEquals(12, menu.garageCards.size)
+            assertEquals(8, menu.biomeCards.size)
             assertEquals(6, menu.garageUpgrades.size)
             assertEquals(8, menu.cosmeticButtons.size)
         }

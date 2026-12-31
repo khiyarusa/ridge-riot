@@ -271,7 +271,7 @@ class Car(
             b,
             terrain.seed,
             terrain.biome.ordinal,
-            terrain.biome.grip,
+            terrain.biome.grip * terrain.weatherGrip,
             engineScale * gearboxScale,
             gripScale,
             suspensionScale,
@@ -468,7 +468,7 @@ class Car(
                 // wheel's rotational inertia and the body mass over one step), so
                 // the stiff tire spring cannot chatter at 120 Hz.
                 val slip = tangentVelocity - newOmega * WHEEL_RADIUS
-                var grip = TRACTION * terrain.biome.grip * gripScale *
+                var grip = TRACTION * terrain.biome.grip * terrain.weatherGrip * gripScale *
                     profile.tireType.gripFactor(surface) * surfaceGrip(surface)
                 val slipRatio = (abs(slip) / 7.5f).coerceAtMost(1f)
                 grip *= 1f - 0.22f * slipRatio

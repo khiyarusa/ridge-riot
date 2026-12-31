@@ -9,6 +9,7 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import com.qoder.climbcar.game.Biome
+import com.qoder.climbcar.game.DayPhase
 import com.qoder.climbcar.game.Weather
 import kotlin.math.PI
 import kotlin.math.abs
@@ -100,9 +101,10 @@ class Backdrop {
         time: Float,
         cameraX: Float,
         layers: Int = 5,
-        detail: Float = 1f
+        detail: Float = 1f,
+        dayPhase: DayPhase = DayPhase.NOON
     ) {
-        val palette = Atmosphere.palette(biome)
+        val palette = Atmosphere.palette(biome, dayPhase)
         val bandCount = layers.coerceIn(2, 6)
         val detailScale = detail.coerceIn(0.3f, 1.6f)
 
@@ -116,6 +118,34 @@ class Backdrop {
         drawRidges(canvas, biome, palette, width, height, cameraX, bandCount, detailScale)
         drawNearVegetation(canvas, biome, palette, width, height, cameraX, detailScale)
         drawHorizonHaze(canvas, biome, palette, width, height, time)
+        drawDayTint(canvas, dayPhase, width, height, time)
+    }
+
+    private fun drawDayTint(canvas: Canvas, phase: DayPhase, width: Float, height: Float, time: Float) {
+        if (phase == DayPhase.NOON) return
+        fill.shader = null
+        val (top, bottom) = when (phase) {
+            DayPhase.DAWN -> 0x226E5A8C.toInt() to 0x33FFB07A.toInt()
+            DayPhase.DUSK -> 0x2832184A.toInt() to 0x44FF7A3C.toInt()
+            DayPhase.NIGHT -> 0x55102048.toInt() to 0x66101A34.toInt()
+            else -> 0x00000000 to 0x00000000
+        }
+        val shader = LinearGradient(
+            0f, 0f, 0f, height * 0.82f,
+            intArrayOf(top, bottom, 0x00000000),
+            floatArrayOf(0f, 0.58f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        fill.shader = shader
+        canvas.drawRect(0f, 0f, width, height * 0.82f, fill)
+        fill.shader = null
+        if (phase == DayPhase.NIGHT) {
+            // A few extra stars and a cool moon glow make night frames unmistakable.
+            fill.color = 0x22CFE8FF
+            canvas.drawCircle(width * 0.79f, height * 0.17f, height * 0.075f, fill)
+            fill.color = 0xFFEAF6FF.toInt()
+            canvas.drawCircle(width * 0.79f, height * 0.17f, height * 0.030f, fill)
+        }
     }
 
     private fun drawSkyWash(
@@ -665,7 +695,7 @@ class Backdrop {
                         )
                     }
                 }
-                Biome.SNOW -> {
+                Biome.SNOW, Biome.FOREST -> {
                     // Layered pine triangles.
                     fill.color = withAlpha(baseColor, 220)
                     for (tier in 0 until 3) {
@@ -685,6 +715,44 @@ class Backdrop {
                     path.lineTo(x - h * 0.10f, baseY - h * 0.86f)
                     path.close()
                     canvas.drawPath(path, fill)
+                }
+                Biome.CANYON, Biome.VOLCANO -> {
+                    // Jagged rock spires.
+                    fill.color = withAlpha(baseColor, 215)
+                    path.reset()
+                    path.moveTo(x - h * 0.26f, baseY)
+                    path.lineTo(x - h * 0.10f, baseY - h * (0.45f + seed * 0.35f))
+                    path.lineTo(x + h * 0.04f, baseY - h * 0.55f)
+                    path.lineTo(x + h * 0.28f, baseY)
+                    path.close()
+                    canvas.drawPath(path, fill)
+                }
+                Biome.COAST -> {
+                    // Palms: curved trunk + fronds.
+                    stroke.strokeWidth = max(1.5f, h * 0.07f)
+                    stroke.color = withAlpha(Atmosphere.darken(baseColor, 0.25f), 220)
+                    path.reset()
+                    path.moveTo(x, baseY)
+                    path.quadTo(x + h * 0.10f, baseY - h * 0.45f, x + h * 0.04f, baseY - h * 0.85f)
+                    canvas.drawPath(path, stroke)
+                    for (k in 0 until 5) {
+                        val a = -2.6f + k * 0.55f
+                        canvas.drawLine(
+                            x + h * 0.04f, baseY - h * 0.85f,
+                            x + h * 0.04f + kotlin.math.cos(a) * h * 0.45f,
+                            baseY - h * 0.85f + kotlin.math.sin(a) * h * 0.30f,
+                            stroke
+                        )
+                    }
+                }
+                Biome.NEON -> {
+                    // Neon skyline poles + glow bars.
+                    stroke.strokeWidth = max(1.5f, h * 0.06f)
+                    stroke.color = withAlpha(0xFF57D4FF.toInt(), 200)
+                    canvas.drawLine(x, baseY, x, baseY - h * 0.9f, stroke)
+                    fill.color = withAlpha(0xFFFF4FD8.toInt(), 190)
+                    rect.set(x - h * 0.08f, baseY - h * 0.8f, x + h * 0.08f, baseY - h * 0.55f)
+                    canvas.drawRoundRect(rect, h * 0.03f, h * 0.03f, fill)
                 }
             }
         }
@@ -761,13 +829,93 @@ class Backdrop {
         width: Float,
         height: Float,
         time: Float,
-        density: Float = 1f
+        density: Float = 1f,
+        weather: Weather = biome.weather
     ) {
         val d = density.coerceIn(0.2f, 1.6f)
-        when (biome.weather) {
+        when (weather) {
             Weather.POLLEN -> drawPollen(canvas, width, height, time, d)
             Weather.DUST -> drawDust(canvas, width, height, time, d)
             Weather.SNOW -> drawSnow(canvas, width, height, time, d)
+            Weather.RAIN -> drawRain(canvas, width, height, time, d)
+            Weather.FOG -> drawFog(canvas, width, height, time, d)
+            Weather.ASH -> drawAsh(canvas, width, height, time, d)
+            Weather.NEON -> drawNeon(canvas, width, height, time, d)
+        }
+    }
+
+    private fun drawRain(canvas: Canvas, width: Float, height: Float, time: Float, d: Float) {
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeCap = Paint.Cap.ROUND
+        val count = (64 * d).toInt().coerceAtLeast(16)
+        for (i in 0 until count) {
+            val seed = hash01(i * 4.17f + 2.8f)
+            val seed2 = hash01(i * 8.31f + 5.4f)
+            val speed = 260f + (i % 5) * 55f
+            var y = (seed2 * height + time * speed) % (height + 60f) - 30f
+            val x = (seed * (width + 160f) - y * 0.22f) % (width + 160f)
+            val sx = if (x < -80f) x + width + 160f else x - 80f
+            val len = height * (0.030f + (i % 4) * 0.010f)
+            stroke.strokeWidth = height * (0.0019f + (i % 3) * 0.0007f)
+            stroke.color = Color.argb((45 + (i % 4) * 18), 190, 226, 255)
+            canvas.drawLine(sx, y, sx - len * 0.20f, y + len, stroke)
+            if (i % 5 == 0 && y > height * 0.72f) {
+                // Splash ring on the lower screen.
+                fill.color = Color.argb(50, 210, 235, 255)
+                canvas.drawOval(sx - 14f, y - 3f, sx + 14f, y + 4f, fill)
+            }
+        }
+    }
+
+    private fun drawFog(canvas: Canvas, width: Float, height: Float, time: Float, d: Float) {
+        fill.style = Paint.Style.FILL
+        val bands = (5 * d).toInt().coerceIn(3, 8)
+        for (i in 0 until bands) {
+            val seed = hash01(i * 3.9f + 1.7f)
+            val drift = ((time * (14f + i * 5f) + seed * width) % (width + 320f)) - 160f
+            val y = height * (0.42f + i * 0.07f)
+            val h = height * (0.055f + seed * 0.045f)
+            fill.color = Color.argb(18 + i * 4, 232, 238, 242)
+            canvas.drawOval(drift, y, drift + width * (0.42f + seed * 0.2f), y + h, fill)
+        }
+    }
+
+    private fun drawAsh(canvas: Canvas, width: Float, height: Float, time: Float, d: Float) {
+        fill.style = Paint.Style.FILL
+        val count = (46 * d).toInt().coerceAtLeast(14)
+        for (i in 0 until count) {
+            val seed = hash01(i * 5.3f + 2.1f)
+            val seed2 = hash01(i * 7.7f + 4.4f)
+            val speed = 16f + (i % 5) * 8f
+            var y = (seed2 * height + time * speed) % height
+            val x = (seed * width + sin(time * 0.8f + i) * width * 0.018f) % width
+            val ember = i % 9 == 0
+            if (ember) {
+                fill.color = Color.argb((150 + 80 * (0.5f + 0.5f * sin(time * 3f + i))).toInt(), 255, 132, 54)
+                canvas.drawCircle(x, y, height * 0.0038f, fill)
+            } else {
+                fill.color = Color.argb((65 + (i % 4) * 22), 170, 160, 156)
+                canvas.drawCircle(x, y, height * (0.0018f + (i % 3) * 0.0012f), fill)
+            }
+        }
+    }
+
+    private fun drawNeon(canvas: Canvas, width: Float, height: Float, time: Float, d: Float) {
+        // Light rain + drifting neon bokeh streaks.
+        drawRain(canvas, width, height, time, d * 0.55f)
+        fill.style = Paint.Style.FILL
+        val count = (18 * d).toInt().coerceIn(8, 26)
+        val colours = intArrayOf(0xFF57D4FF.toInt(), 0xFFFF4FD8.toInt(), 0xFFFFC857.toInt(), 0xFF7CFFB2.toInt())
+        for (i in 0 until count) {
+            val seed = hash01(i * 6.1f + 3.3f)
+            val seed2 = hash01(i * 8.9f + 1.2f)
+            val x = ((seed * width + time * (10f + seed2 * 22f)) % (width + 80f)) - 40f
+            val y = height * (0.10f + seed2 * 0.62f)
+            val r = height * (0.006f + seed * 0.014f)
+            fill.color = Color.argb(26 + (i % 3) * 9, Color.red(colours[i % colours.size]), Color.green(colours[i % colours.size]), Color.blue(colours[i % colours.size]))
+            canvas.drawCircle(x, y, r * 3.2f, fill)
+            fill.color = Color.argb(110, Color.red(colours[i % colours.size]), Color.green(colours[i % colours.size]), Color.blue(colours[i % colours.size]))
+            canvas.drawCircle(x, y, r, fill)
         }
     }
 

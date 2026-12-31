@@ -199,7 +199,8 @@ class MenuRenderer {
         } else {
             backdrop.drawSky(
                 canvas, data.biome, width, height, time, 0f,
-                data.quality.backdropLayers, data.quality.detailScale
+                data.quality.backdropLayers, data.quality.detailScale,
+                data.biome.defaultPhase
             )
             backdrop.drawColorGrade(canvas, data.biome, width, height, data.quality.gradeStrength * 0.55f)
             backdrop.drawWeather(canvas, data.biome, width, height, time, data.quality.weatherScale)
