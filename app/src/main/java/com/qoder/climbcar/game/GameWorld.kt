@@ -356,10 +356,14 @@ class GameWorld(
 
     private fun burnFuel(dt: Float, gas: Float) {
         if (fuel <= 0f) return
-        val rpmFactor = 0.55f + 0.65f * ((car.rpm - DriveMath.IDLE_RPM) /
-            (DriveMath.REDLINE_RPM - DriveMath.IDLE_RPM)).coerceIn(0f, 1f)
-        val load = 0.45f + gas * 2.45f * rpmFactor + (car.speed / 30f).coerceIn(0f, 1f) * 0.35f
-        fuel = (fuel - load * tuning.fuelBurn * dt).coerceAtLeast(0f)
+        fuel = if (NativeCore.ensureLoaded()) {
+            NativeCore.nativeFuelStep(fuel, maxFuel, dt, gas, car.rpm, car.speed, tuning.fuelBurn)
+        } else {
+            val rpmFactor = 0.55f + 0.65f * ((car.rpm - DriveMath.IDLE_RPM) /
+                (DriveMath.REDLINE_RPM - DriveMath.IDLE_RPM)).coerceIn(0f, 1f)
+            val load = 0.45f + gas * 2.45f * rpmFactor + (car.speed / 30f).coerceIn(0f, 1f) * 0.35f
+            (fuel - load * tuning.fuelBurn * dt).coerceAtLeast(0f)
+        }
     }
 
     /** Test hook: drains fuel deterministically without touching the tank cap. */
@@ -371,11 +375,14 @@ class GameWorld(
         for (i in fuelCans.indices) {
             val can = fuelCans[i]
             if (can.collected) continue
-            val dx = car.x - can.x
-            if (dx > FUEL_RADIUS) continue
-            if (dx < -FUEL_RADIUS) continue
-            val dy = (car.y - 0.1f) - can.y
-            if (dx * dx + dy * dy < FUEL_RADIUS * FUEL_RADIUS) {
+            val hit = if (NativeCore.ensureLoaded()) {
+                NativeCore.nativePickupHit(car.x, car.y - 0.1f, can.x, can.y, FUEL_RADIUS)
+            } else {
+                val dx = car.x - can.x
+                val dy = (car.y - 0.1f) - can.y
+                dx * dx + dy * dy < FUEL_RADIUS * FUEL_RADIUS
+            }
+            if (hit) {
                 can.collected = true
                 fuel = min(maxFuel, fuel + FUEL_CAN_REFILL)
                 spawnCoinSparkle(can.x, can.y)
@@ -486,9 +493,14 @@ class GameWorld(
             val coin = coins[index]
             if (coin.x > maxX) break
             if (!coin.collected) {
-                val dx = car.x - coin.x
-                val dy = (car.y - 0.1f) - coin.y
-                if (dx * dx + dy * dy < COIN_RADIUS * COIN_RADIUS) {
+                val hit = if (NativeCore.ensureLoaded()) {
+                    NativeCore.nativePickupHit(car.x, car.y - 0.1f, coin.x, coin.y, COIN_RADIUS)
+                } else {
+                    val dx = car.x - coin.x
+                    val dy = (car.y - 0.1f) - coin.y
+                    dx * dx + dy * dy < COIN_RADIUS * COIN_RADIUS
+                }
+                if (hit) {
                     coin.collected = true
                     pickupCoins += 1
                     runCoins += 1

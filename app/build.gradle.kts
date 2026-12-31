@@ -46,6 +46,9 @@ android {
                 "ridge.screenshot.dir",
                 rootProject.file("docs/rebuild/screenshots").absolutePath
             )
+            System.getProperty("ridge.native.lib")?.let { lib ->
+                it.systemProperty("ridge.native.lib", lib)
+            }
         }
     }
 }

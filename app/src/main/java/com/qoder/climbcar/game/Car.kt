@@ -213,6 +213,63 @@ class Car(
         frontGrounded = false
     }
 
+    /** State buffer shared with the Rust core; allocated once per car. */
+    private val nativeState = FloatArray(32)
+
+    private fun updateNative(dt: Float, gas: Float, brake: Float) {
+        val b = nativeState
+        b[0] = x; b[1] = y; b[2] = angle; b[3] = vx; b[4] = vy; b[5] = angularVelocity
+        b[6] = wheelSpinRear; b[7] = wheelSpinFront
+        b[8] = wheelOmegaRear; b[9] = wheelOmegaFront
+        b[10] = throttle; b[11] = brakeInput
+        b[12] = gear.toFloat(); b[13] = rpm; b[14] = shiftTimer
+        b[15] = if (shifting) 1f else 0f
+        b[16] = rearSlipSpeed; b[17] = frontSlipSpeed
+        b[18] = rearCompression; b[19] = frontCompression
+        b[20] = if (rearGrounded) 1f else 0f
+        b[21] = if (frontGrounded) 1f else 0f
+        b[22] = if (crashed) 1f else 0f
+        b[23] = crashCause.ordinal.toFloat()
+        b[24] = airborneTime; b[25] = flipTime; b[26] = safeX
+        NativeCore.nativeStep(
+            b,
+            terrain.seed,
+            terrain.biome.ordinal,
+            terrain.biome.grip,
+            engineScale,
+            gripScale,
+            suspensionScale,
+            profile.mass,
+            profile.inertia,
+            profile.frontAxle,
+            profile.rearAxle,
+            profile.frontDriveShare,
+            profile.dragScale,
+            profile.tireType.ordinal,
+            dt,
+            gas,
+            brake
+        )
+        x = b[0]; y = b[1]; angle = b[2]; vx = b[3]; vy = b[4]; angularVelocity = b[5]
+        wheelSpinRear = b[6]; wheelSpinFront = b[7]
+        wheelOmegaRear = b[8]; wheelOmegaFront = b[9]
+        throttle = b[10]; brakeInput = b[11]
+        gear = b[12].toInt().coerceIn(0, DriveMath.GEAR_RATIOS.lastIndex)
+        rpm = b[13]; shiftTimer = b[14]
+        shifting = b[15] > 0.5f
+        rearSlipSpeed = b[16]; frontSlipSpeed = b[17]
+        rearCompression = b[18]; frontCompression = b[19]
+        rearGrounded = b[20] > 0.5f; frontGrounded = b[21] > 0.5f
+        crashed = b[22] > 0.5f
+        crashCause = when (b[23].toInt()) {
+            1 -> CrashCause.ROOF
+            2 -> CrashCause.FLIP
+            3 -> CrashCause.FUEL
+            else -> CrashCause.NONE
+        }
+        airborneTime = b[24]; flipTime = b[25]; safeX = b[26]
+    }
+
     /** Boolean compatibility for older call sites and tests. */
     fun update(dt: Float, gas: Boolean, brake: Boolean) {
         update(dt, if (gas) 1f else 0f, if (brake) 1f else 0f)
@@ -220,6 +277,10 @@ class Car(
 
     fun update(dt: Float, gasInput: Float, brakeInput: Float) {
         if (dt <= 0f) return
+        if (NativeCore.ensureLoaded()) {
+            updateNative(dt, gasInput.coerceIn(0f, 1f), brakeInput.coerceIn(0f, 1f))
+            return
+        }
 
         // A corrupt frame must never become a permanent corrupt car.
         if (!isFinite(x) || !isFinite(y) || !isFinite(vx) || !isFinite(vy) ||
