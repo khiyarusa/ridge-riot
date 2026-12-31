@@ -202,6 +202,8 @@ class GameWorld(
     private var viewHeight = 8f
     private var pausedFrom = GameState.READY
     private var airRotation = 0f
+    private var crashSettled = false
+    private var crashSettleTime = 0f
 
     init {
         snapCamera()
@@ -240,6 +242,8 @@ class GameWorld(
         jumpCount = 0
         lastMilestone = 0
         crashCause = CrashCause.NONE
+        crashSettled = false
+        crashSettleTime = 0f
         runGoals.reset()
         crashAt = -10f
         state = GameState.RUNNING
@@ -295,34 +299,54 @@ class GameWorld(
 
         val stepGas = gas.coerceIn(0f, 1f).takeIf { state == GameState.RUNNING } ?: 0f
         val stepBrake = brake.coerceIn(0f, 1f).takeIf { state == GameState.RUNNING } ?: 0f
-        if (state == GameState.RUNNING) burnFuel(dt, stepGas)
-        accumulator += dt
-        var guard = 0
-        while (accumulator >= STEP && guard < 30) {
-            simulateStep(stepGas, stepBrake)
-            accumulator -= STEP
-            guard++
-            if (car.crashed) {
-                // Freeze the substep loop as soon as the body is done; the outer
-                // update still plays the crash burst and switches the state.
-                accumulator = 0f
-                break
-            }
-        }
-        if (guard >= 30) accumulator = 0f
-
         if (state == GameState.RUNNING) {
+            burnFuel(dt, stepGas)
+            accumulator += dt
+            var guard = 0
+            while (accumulator >= STEP && guard < 30) {
+                simulateStep(stepGas, stepBrake)
+                accumulator -= STEP
+                guard++
+                if (car.crashed) {
+                    // Stop the driving loop; the crash-settle pass below lets the
+                    // wreck drop onto the ground and then freezes it.
+                    accumulator = 0f
+                    break
+                }
+            }
+            if (guard >= 30) accumulator = 0f
+
             distance = max(distance, car.x - START_X)
             handleGoals()
             if (car.crashed || fuel <= 0f) {
                 state = GameState.CRASHED
                 crashAt = elapsed
                 crashCause = if (car.crashed) car.crashCause else CrashCause.FUEL
+                crashSettled = false
+                crashSettleTime = 0f
                 shake = if (car.crashed) 1f else 0.35f
                 newRecord = distance > bestDistance
                 bestDistance = max(bestDistance, distance)
                 spawnCrashBurst()
                 listener?.onCrash(distance, runCoins, newRecord)
+            }
+        } else if (state == GameState.CRASHED && !crashSettled) {
+            // Let gravity/suspension settle the wreck, then halt it for good so
+            // the crashed car never hangs in mid-air or keeps sliding/falling.
+            var remaining = dt
+            while (remaining > 0f && !crashSettled) {
+                val step = min(STEP, remaining)
+                car.update(step, 0f, 0f)
+                crashSettleTime += step
+                remaining -= step
+                val resting = !car.isAirborne &&
+                    car.speed < 0.55f && abs(car.angularVelocity) < 0.7f &&
+                    car.restOnTerrain()
+                if ((resting && crashSettleTime > 0.12f) || crashSettleTime > 3.0f) {
+                    car.clampCrashedAboveTerrain()
+                    car.haltAfterCrash()
+                    crashSettled = true
+                }
             }
         }
 
@@ -667,11 +691,13 @@ class GameWorld(
             val surface = terrain.surfaceKindAt(wheel.x)
             val isGrass = surface == SurfaceKind.GRASS
             val isDirt = surface == SurfaceKind.DIRT || surface == SurfaceKind.ROCK || surface == SurfaceKind.MUD
-            val rollWake = (car.speed / 18f).coerceIn(0f, 1f)
-            val spin = (slip / 9f).coerceIn(0f, 1f)
-            val intensity = min(1f, rollWake * 0.55f + spin * 1.4f + drive * 0.25f)
-            if (intensity > 0.08f) {
-                val count = if (spin > 0.25f) 2 else 1
+            // Dust is a direct witness of tyre slip: when grip holds (slip below
+            // the wheelspin threshold) the wheel throws nothing up.
+            if (slip <= 1.2f) return
+            val spin = ((slip - 1.2f) / 8.0f).coerceIn(0f, 1f)
+            val intensity = spin
+            val count = 1 + (spin * 2.4f).toInt()
+            if (intensity > 0.02f) {
                 for (k in 0 until count) {
                     val kind = when {
                         isGrass && random.nextFloat() < 0.55f -> KIND_GRASS
@@ -692,8 +718,8 @@ class GameWorld(
             }
             // Wheelspin smoke/dust plume is directly proportional to contact slip.
             if (slip > 2.2f) {
-                val strength = min(1f, slip / 11f)
-                val plume = 2 + (strength * 3.2f).toInt()
+                val strength = min(1f, (slip - 2.2f) / 8.8f)
+                val plume = 2 + (strength * 4.0f).toInt()
                 for (k in 0 until plume) {
                     addParticle(
                         wheel.x - 0.10f - random.nextFloat() * 0.22f,

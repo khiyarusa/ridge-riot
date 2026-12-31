@@ -662,6 +662,43 @@ class Car(
         }
     }
 
+    /** Stop a crashed car dead in its tracks once it has settled on the ground. */
+    fun haltAfterCrash() {
+        vx = 0f
+        vy = 0f
+        angularVelocity = 0f
+        wheelOmegaRear = 0f
+        wheelOmegaFront = 0f
+        throttle = 0f
+        brakeInput = 0f
+        rearSlipSpeed = 0f
+        frontSlipSpeed = 0f
+        longitudinalAccel = 0f
+    }
+
+    /** Safety clamp for crash settling: never let the wreck sink through the terrain. */
+    fun clampCrashedAboveTerrain() {
+        val ground = terrain.surfaceY(x)
+        val clearance = 0.46f
+        if (y > ground - clearance) y = ground - clearance
+    }
+
+    /** True once every body/wheel point is resting on or above the terrain surface. */
+    fun restOnTerrain(): Boolean {
+        val c = cos(angle)
+        val s = sin(angle)
+        var i = 0
+        while (i < BODY_POINTS.size) {
+            val lx = BODY_POINTS[i]
+            val ly = BODY_POINTS[i + 1]
+            val px = x + lx * c - ly * s
+            val py = y + lx * s + ly * c
+            if (py > terrain.surfaceY(px) + 0.03f) return false
+            i += 2
+        }
+        return true
+    }
+
     /** Last-resort recovery: put a clean car on the ground at the last safe spot. */
     private fun recover() {
         x = safeX

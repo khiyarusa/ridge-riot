@@ -59,10 +59,10 @@ class GatePhysicsTest {
         val rearWhenFrontOnly = frontCar.rearCompression
 
         println(
-            "PHYS_EVIDENCE independent_suspension rear_only rearComp=%.4f frontComp=%.4f groundedR=%s groundedF=%s | ".format(
-                rearOnlyComp, frontWhenRearOnly, rearCar.rearGrounded, rearCar.frontGrounded
-            ) + "front_only frontComp=%.4f rearComp=%.4f groundedR=%s groundedF=%s".format(
-                frontOnlyComp, rearWhenFrontOnly, frontCar.rearGrounded, frontCar.frontGrounded
+            "PHYS_EVIDENCE independent_suspension rear_only rearComp=%.4f frontComp=%.4f bodyPitch=%.3f groundedR=%s groundedF=%s | ".format(
+                rearOnlyComp, frontWhenRearOnly, rearCar.bodyPitch, rearCar.rearGrounded, rearCar.frontGrounded
+            ) + "front_only frontComp=%.4f rearComp=%.4f bodyPitch=%.3f groundedR=%s groundedF=%s".format(
+                frontOnlyComp, rearWhenFrontOnly, frontCar.bodyPitch, frontCar.rearGrounded, frontCar.frontGrounded
             )
         )
         assertTrue("rear-only compression=$rearOnlyComp", rearOnlyComp > 0.03f)
@@ -71,6 +71,92 @@ class GatePhysicsTest {
         assertTrue("front-only compression=$frontOnlyComp", frontOnlyComp > 0.03f)
         assertTrue("front-only must not compress rear: $rearWhenFrontOnly", rearWhenFrontOnly < 0.002f)
         assertTrue("front-only front grounded", frontCar.frontGrounded && !frontCar.rearGrounded)
+        assertTrue("rear-only compression must react body (nose up/negative): ${rearCar.bodyPitch}", rearCar.bodyPitch < -0.1f)
+        assertTrue("front-only compression must react body (nose dive/positive): ${frontCar.bodyPitch}", frontCar.bodyPitch > 0.1f)
+    }
+
+    @Test
+    fun partialThrottleHoldAndRollbackAreMeasured() {
+        val startX = 248f
+        val partial = carAt(meadow, startX)
+        val idle = carAt(meadow, startX)
+        repeat(360) {
+            partial.update(1f / 120f, 0.40f, 0f)
+            idle.update(1f / 120f, 0f, 0f)
+        }
+        println(
+            "PHYS_EVIDENCE partial_throttle slope=%.2f gas=40%% dx=%.2fm vx=%.2fm/s | rollback gas=0%% dx=%.2fm vx=%.2fm/s".format(
+                meadow.slopeAt(startX), partial.x - startX, partial.vx, idle.x - startX, idle.vx
+            )
+        )
+        assertTrue("partial throttle holds/climbs uphill: dx=${partial.x - startX}", partial.x - startX > 4f)
+        assertTrue("zero throttle rolls back: dx=${idle.x - startX}", idle.x - startX < -0.5f)
+        assertTrue("rollback is downhill: vx=${idle.vx}", idle.vx < -0.2f)
+    }
+
+    @Test
+    fun slopeCenterOfMassShiftsWeightToDownhillAxle() {
+        val x = 248f
+        val slope = meadow.slopeAt(x)
+        val car = Car(meadow, x)
+        car.teleport(
+            x, meadow.surfaceY(x) - Car.WHEEL_Y - Car.WHEEL_RADIUS, kotlin.math.atan(slope), 0f, 0f
+        )
+        repeat(120) { car.update(1f / 120f, 0f, 0f) }
+        val bias = car.rearLoad - car.frontLoad
+        println(
+            "PHYS_EVIDENCE slope_com slope=%.2f angle=%.3frad rearLoad=%.0fN frontLoad=%.0fN bias_rear=%.0fN vx=%.2f".format(
+                slope, car.angle, car.rearLoad, car.frontLoad, bias, car.vx
+            )
+        )
+        assertTrue("uphill slope is negative: $slope", slope < -0.05f)
+        assertTrue("uphill center of mass loads downhill(rear) axle: rear=${car.rearLoad} front=${car.frontLoad}", bias > 20f)
+        assertTrue("slope causes downhill rollback: vx=${car.vx}", car.vx < -0.1f)
+    }
+
+    @Test
+    fun flipCrashEndsRunSettlesOnGroundAndStopsCompletely() {
+        val world = GameWorld(meadow, CarProfile.CORAL)
+        world.startRun()
+        world.car.teleport(4f, -32f, 2.2f, 0f, 0f)
+        var endSteps = 0
+        while (world.state != GameState.CRASHED && endSteps < 900) {
+            world.update(1f / 120f, 0f, 0f, 18f, 8f)
+            endSteps++
+        }
+        assertEquals("flip must end run", GameState.CRASHED, world.state)
+        assertEquals("cause must be FLIP", CrashCause.FLIP, world.crashCause)
+        val crashTime = world.crashAt
+        // Let the wreck drop and settle, then verify it is frozen on the ground.
+        repeat(480) { world.update(1f / 120f, 0f, 0f, 18f, 8f) }
+        val car = world.car
+        val u = car.x
+        val vy = car.y
+        val va = car.angle
+        repeat(120) { world.update(1f / 120f, 0.8f, 0f, 18f, 8f) }
+        assertTrue("crashed car must stop moving: dx=${kotlin.math.abs(car.x - u)} dy=${kotlin.math.abs(car.y - vy)}",
+            kotlin.math.abs(car.x - u) < 0.001f && kotlin.math.abs(car.y - vy) < 0.001f && kotlin.math.abs(car.angle - va) < 0.001f)
+        assertTrue("crashed car must have zero velocity: vx=${car.vx} vy=${car.vy} av=${car.angularVelocity}",
+            car.speed < 0.001f && kotlin.math.abs(car.angularVelocity) < 0.001f)
+        assertTrue("crashed car must rest on terrain, not hang: y=${car.y} ground=${meadow.surfaceY(car.x)}",
+            car.restOnTerrain())
+        // Body corners must touch the ground (not float above it).
+        val c = cos(car.angle)
+        val s = sin(car.angle)
+        var closest = Float.MAX_VALUE
+        for (lx in floatArrayOf(-Car.BODY_HALF_WIDTH, Car.BODY_HALF_WIDTH)) {
+            for (ly in floatArrayOf(Car.BODY_TOP, Car.BODY_BOTTOM)) {
+                val px = car.x + lx * c - ly * s
+                val py = car.y + lx * s + ly * c
+                closest = minOf(closest, kotlin.math.abs(py - meadow.surfaceY(px)))
+            }
+        }
+        println(
+            "PHYS_EVIDENCE flip_crash cause=%s crashAt=%.2fs settleEndAngular=%.2frad bodyGroundGap=%.3fm finalSpeed=%.3fm/s".format(
+                world.crashCause, crashTime, car.angle, closest, car.speed
+            )
+        )
+        assertTrue("crashed body must be in contact with ground (gap=$closest)", closest < 0.15f)
     }
 
     @Test
