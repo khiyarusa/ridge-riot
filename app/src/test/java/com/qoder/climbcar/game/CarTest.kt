@@ -55,36 +55,48 @@ class CarTest {
     }
 
     @Test
-    fun gasInTheAirGivesNoSteeringAuthority() {
+    fun gasInTheAirPitchesTheNoseUp() {
         val car = airborneCar()
         run(car, 0.5f, gas = true, brake = false)
-        assertTrue("omega=${car.angularVelocity}", abs(car.angularVelocity) < 0.30f)
-        assertTrue("angle=${car.angle}", abs(car.angle) < 0.10f)
+        assertTrue("gas should rotate nose up, omega=${car.angularVelocity}", car.angularVelocity < -0.5f)
+        assertTrue("angle=${car.angle}", car.angle < -0.1f)
     }
 
     @Test
-    fun brakeInTheAirGivesNoSteeringAuthority() {
+    fun brakeInTheAirPitchesTheNoseDown() {
         val car = airborneCar()
         run(car, 0.5f, gas = false, brake = true)
-        assertTrue("omega=${car.angularVelocity}", abs(car.angularVelocity) < 0.30f)
+        assertTrue("brake should rotate nose down, omega=${car.angularVelocity}", car.angularVelocity > 0.5f)
+        assertTrue("angle=${car.angle}", car.angle > 0.1f)
     }
 
     @Test
-    fun pedalsInTheAirDoNotLevelATiltedCar() {
-        val car = Car(terrain, 4f)
-        car.teleport(4f, -30f, angle = 0.6f, vx = 5f, vy = 0f)
-        run(car, 1f, gas = true, brake = true)
-        assertTrue("angle=${car.angle}", abs(car.angle - 0.6f) < 0.08f)
-        assertTrue("omega=${car.angularVelocity}", abs(car.angularVelocity) < 0.4f)
+    fun airPitchTorqueIsProportionalToSliderAndCancelsWhenBothHeld() {
+        val low = airborneCar()
+        val high = airborneCar()
+        repeat(40) {
+            low.update(1f / 120f, 0.2f, 0f)
+            high.update(1f / 120f, 0.8f, 0f)
+        }
+        assertTrue("proportional: low=${low.angularVelocity} high=${high.angularVelocity}",
+            abs(high.angularVelocity) > abs(low.angularVelocity) * 2.5f)
+        val both = Car(terrain, 4f)
+        both.teleport(4f, -30f, angle = 0.6f, vx = 5f, vy = 0f)
+        run(both, 1f, gas = true, brake = true)
+        assertTrue("gas+brake nearly cancel: omega=${both.angularVelocity}", abs(both.angularVelocity) < 0.5f)
     }
 
     @Test
-    fun airPedalsStayWeakAtHighSpeed() {
+    fun airPitchAuthorityIsIndependentOfForwardSpeed() {
+        val slow = airborneCar()
         val fast = Car(terrain, 4f)
         fast.teleport(4f, -30f, angle = 0f, vx = 25f, vy = 0f)
-        run(fast, 1f, gas = true, brake = true)
-        assertTrue("omega=${fast.angularVelocity}", abs(fast.angularVelocity) < 0.30f)
-        assertTrue("angle=${fast.angle}", abs(fast.angle) < 0.12f)
+        repeat(60) {
+            slow.update(1f / 120f, 0.7f, 0f)
+            fast.update(1f / 120f, 0.7f, 0f)
+        }
+        assertTrue("slow=${slow.angularVelocity} fast=${fast.angularVelocity}",
+            abs(slow.angularVelocity - fast.angularVelocity) < 0.05f)
     }
 
     @Test

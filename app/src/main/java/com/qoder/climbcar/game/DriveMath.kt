@@ -69,10 +69,10 @@ object DriveMath {
         return 0.45f + 0.55f * (ratio / GEAR_RATIOS[0])
     }
 
-    /** Soft torque curve: broad mid-range, gentle fall-off near the limiter. */
+    /** Naturally-aspirated torque curve: peak around 55% of the rev range. */
     fun torqueFactor(rpm: Float): Float {
         val t = ((rpm - IDLE_RPM) / (REDLINE_RPM - IDLE_RPM)).coerceIn(0f, 1.2f)
-        return (0.62f + 0.75f * t - 0.52f * t * t).coerceIn(0.45f, 1f)
+        return (0.58f + 1.52f * t - 1.38f * t * t).coerceIn(0.42f, 1f)
     }
 
     /** 0..1 tachometer needle. */

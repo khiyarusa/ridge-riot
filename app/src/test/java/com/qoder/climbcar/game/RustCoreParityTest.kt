@@ -24,11 +24,11 @@ class RustCoreParityTest {
         assertTrue("state finite", car.x.isFinite() && car.y.isFinite() && abs(car.angle) < 2f)
         assertTrue("suspension compression is bounded", car.rearCompression in 0f..0.17f)
 
-        // Airborne: pedals spin wheels but do not steer the body.
+        // Airborne: gas pitches the nose up with authority proportional to the slider.
         car.teleport(97f, terrain.surfaceY(97f) - 5.2f, 0.18f, 12f, -1.2f)
         val angle0 = car.angle
-        repeat(60) { car.update(1f / 120f, 1f, 0f) }
-        assertTrue("no air control, angle drift small", abs(car.angle - angle0) < 0.35f)
+        repeat(60) { car.update(1f / 120f, 0.5f, 0f) }
+        assertTrue("air gas pitches nose up", car.angle < angle0 - 0.05f)
 
         // Landing settles back onto the terrain.
         car.teleport(40f, terrain.surfaceY(40f) - 2.5f, 0f, 8f, 0f)

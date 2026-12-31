@@ -69,12 +69,12 @@ class AnalogPhysicsTest {
             low.update(1f / 120f, 0.2f, 0f)
             high.update(1f / 120f, 0.8f, 0f)
         }
-        assertTrue("low omega=${low.angularVelocity}", abs(low.angularVelocity) > 0.001f)
+        assertTrue("low omega=${low.angularVelocity}", abs(low.angularVelocity) > 0.05f)
         assertTrue(
             "high omega=${high.angularVelocity} should exceed low=${low.angularVelocity}",
-            abs(high.angularVelocity) > abs(low.angularVelocity) * 1.8f
+            abs(high.angularVelocity) > abs(low.angularVelocity) * 2.5f
         )
-        assertTrue("still no strong air steering", abs(high.angularVelocity) < 0.30f)
+        assertTrue("air pitch stays bounded", abs(high.angularVelocity) < 9f)
     }
 
     @Test

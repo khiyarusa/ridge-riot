@@ -42,8 +42,12 @@ const BUMP_STOP_TRAVEL: f32 = 0.085;
 const MAX_NORMAL_FORCE: f32 = 30000.0;
 const BODY_K: f32 = 70000.0;
 const BODY_C: f32 = 4600.0;
-const AIR_REACTION: f32 = 0.05;
-const AIR_DAMPING: f32 = 0.08;
+const AIR_REACTION: f32 = 0.04;
+const AIR_DAMPING: f32 = 0.20;
+const AIR_PITCH_GAS: f32 = 5.2;
+const AIR_PITCH_BRAKE: f32 = 5.0;
+const LANDING_CRASH_ANGLE: f32 = 1.05;
+const LANDING_CRASH_SPEED: f32 = 6.5;
 const DRAG: f32 = 1.15;
 const MAX_ANGULAR_VELOCITY: f32 = 9.0;
 const MAX_SPEED: f32 = 33.0;
@@ -186,11 +190,25 @@ impl Terrain {
                     KIND_ICE => 5,
                     KIND_WATER => 6,
                     KIND_MUD => 7,
-                    _ => 0,
+                    _ => self.base_ground_kind(x),
                 };
             }
         }
-        0
+        self.base_ground_kind(x)
+    }
+
+    #[inline(always)]
+    fn base_ground_kind(&self, x: f32) -> i32 {
+        // Flat start pad is hard-packed ground. Further out the surface varies with
+        // the biome and deterministic patches: grass/dirt in meadow, sand/rock in
+        // desert, packed snow/rock in the snow course.
+        if x < 30.0 { return 0; }
+        let patch = ((x * 0.021).floor() as i32) & 3;
+        match self.biome {
+            0 => if patch == 0 { 3 } else { 2 },
+            1 => if patch == 0 || patch == 2 { 4 } else { 8 },
+            _ => if patch == 1 { 4 } else { 0 },
+        }
     }
 }
 
@@ -227,20 +245,23 @@ fn gear_factor(gear: i32) -> f32 {
     0.45 + 0.55 * (ratio / GEAR_RATIOS[0])
 }
 fn torque_factor(rpm: f32) -> f32 {
+    // Realistic naturally-aspirated curve: peak torque around 55% of the rev range,
+    // falling away toward the limiter. Values are normalized to 1.0 at peak.
     let t = ((rpm - IDLE_RPM) / (REDLINE_RPM - IDLE_RPM)).clamp(0.0, 1.2);
-    (0.62 + 0.75 * t - 0.52 * t * t).clamp(0.45, 1.0)
+    (0.58 + 1.52 * t - 1.38 * t * t).clamp(0.42, 1.0)
 }
 fn sign(x: f32) -> f32 { if x > 0.0 { 1.0 } else if x < 0.0 { -1.0 } else { 0.0 } }
 
 fn tire_factor(tire: i32, surface: i32) -> f32 {
     match tire {
-        1 => match surface { 0 | 1 => 1.05, 5 => 0.72, 6 | 7 => 0.88, _ => 1.0 },
-        2 => match surface { 6 | 7 => 1.15, 5 => 0.95, 1 => 0.94, 0 => 1.0, _ => 1.0 },
+        1 => match surface { 0 | 1 | 4 => 1.05, 2 => 1.02, 3 => 0.92, 5 => 0.72, 6 | 7 => 0.88, 8 => 0.84, _ => 1.0 },
+        2 => match surface { 6 | 7 | 8 => 1.15, 2 => 1.08, 3 => 1.06, 5 => 0.95, 1 | 4 => 0.94, 0 => 1.0, _ => 1.0 },
         _ => 1.0,
     }
 }
 fn surface_grip(kind: i32) -> f32 {
-    match kind { 5 => 0.72, 6 => 0.88, 7 => 0.82, _ => 1.0 }
+    // 0 ground/pavement, 1 bridge, 2 grass, 3 dirt, 4 rock, 5 ice, 6 water, 7 mud, 8 sand
+    match kind { 2 => 0.94, 3 => 0.86, 4 => 1.04, 5 => 0.72, 6 => 0.88, 7 => 0.82, 8 => 0.78, _ => 1.0 }
 }
 
 /// State layout shared with Kotlin `NativeCore`.
@@ -271,7 +292,13 @@ pub const S_CRASH_CAUSE: usize = 23;
 pub const S_AIR_TIME: usize = 24;
 pub const S_FLIP_TIME: usize = 25;
 pub const S_SAFE_X: usize = 26;
-pub const STATE_LEN: usize = 32;
+pub const S_REAR_LOAD: usize = 27;
+pub const S_FRONT_LOAD: usize = 28;
+pub const S_LONG_ACCEL: usize = 29;
+pub const S_AIR_ROT: usize = 30;
+pub const S_LAND_IMPACT: usize = 31;
+pub const S_ROLL: usize = 32;
+pub const STATE_LEN: usize = 40;
 
 pub struct Params {
     pub seed: i32,
@@ -311,6 +338,8 @@ pub fn car_step(s: &mut [f32], p: &Params, dt: f32, gas_input: f32, brake_input:
     let mut crashed = st[S_CRASHED] > 0.5; let mut crash_cause = st[S_CRASH_CAUSE] as i32;
     let mut airborne_time = st[S_AIR_TIME]; let mut flip_time = st[S_FLIP_TIME];
     let mut safe_x = st[S_SAFE_X];
+    let mut air_rotation = st[S_AIR_ROT];
+    let mut land_impact = st[S_LAND_IMPACT];
 
     if !(x.is_finite() && y.is_finite() && vx.is_finite() && vy.is_finite() && angle.is_finite()
         && angular_velocity.is_finite() && wheel_omega_rear.is_finite() && wheel_omega_front.is_finite()) {
@@ -321,7 +350,8 @@ pub fn car_step(s: &mut [f32], p: &Params, dt: f32, gas_input: f32, brake_input:
         write_state(s, x, y, angle, vx, vy, angular_velocity, wheel_spin_rear, wheel_spin_front,
             wheel_omega_rear, wheel_omega_front, 0.0, 0.0, 0.0, shift_timer, 0.0,
             rear_slip_speed, front_slip_speed, rear_compression, front_compression,
-            rear_grounded, front_grounded, crashed, crash_cause as f32, airborne_time, flip_time, safe_x);
+            rear_grounded, front_grounded, crashed, crash_cause as f32, airborne_time, flip_time, safe_x,
+            0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
         return;
     }
     if dt <= 0.0 { return; }
@@ -336,6 +366,10 @@ pub fn car_step(s: &mut [f32], p: &Params, dt: f32, gas_input: f32, brake_input:
     let mut force_y = mass * GRAVITY;
     let mut torque = 0.0f32;
     let mut air_reaction = 0.0f32;
+    let mut rear_load = 0.0f32;
+    let mut front_load = 0.0f32;
+    let was_airborne = !rear_grounded && !front_grounded;
+    let prev_vx = vx;
 
     shift_timer = (shift_timer - dt).max(0.0);
     let mut shifting = shift_timer > 0.0;
@@ -393,6 +427,7 @@ pub fn car_step(s: &mut [f32], p: &Params, dt: f32, gas_input: f32, brake_input:
             } else { 0.0 };
             let damper = suspension_c * if normal_velocity < 0.0 { 1.3 } else { 0.85 };
             let normal_force = (spring - damper * normal_velocity).clamp(0.0, MAX_NORMAL_FORCE);
+            if is_rear { rear_load += normal_force; } else { front_load += normal_force; }
             let tangent_velocity = point_vx * tx + point_vy * ty;
 
             let mut wheel_torque = engine_torque * share;
@@ -405,14 +440,19 @@ pub fn car_step(s: &mut [f32], p: &Params, dt: f32, gas_input: f32, brake_input:
             }
             if throttle < 0.02 && brake < 0.02 && omega.abs() > 0.2 {
                 let surface_roll = match surface {
-                    7 => 2.5, 6 => 2.2, 5 => 0.45, _ => 1.35 - p.biome_grip * 0.35,
+                    7 => 2.5, 6 => 2.2, 5 => 0.45, 2 => 1.55, 3 => 1.75, 4 => 1.2, 8 => 2.0,
+                    _ => 1.35 - p.biome_grip * 0.35,
                 };
                 wheel_torque -= sign(omega) * ROLLING_TORQUE * surface_roll;
             }
             let mut new_omega = omega + (wheel_torque / WHEEL_INERTIA) * dt;
             if brake > 0.01 && omega * new_omega < 0.0 { new_omega = 0.0; }
             let slip = tangent_velocity - new_omega * WHEEL_RADIUS;
-            let grip = TRACTION * p.biome_grip * p.grip_scale * tire_factor(p.tire_type, surface) * surface_grip(surface);
+            let mut grip = TRACTION * p.biome_grip * p.grip_scale * tire_factor(p.tire_type, surface) * surface_grip(surface);
+            // Excess slip digs in and temporarily lowers usable grip; easing the
+            // throttle lets the contact patch recover on the next steps.
+            let slip_ratio = (slip.abs() / 7.5).min(1.0);
+            grip *= 1.0 - 0.22 * slip_ratio;
             let max_tire = grip * normal_force;
             let tire_force = (-slip * TIRE_STIFFNESS).clamp(-max_tire, max_tire);
             new_omega += (-tire_force * WHEEL_RADIUS / WHEEL_INERTIA) * dt;
@@ -481,10 +521,25 @@ pub fn car_step(s: &mut [f32], p: &Params, dt: f32, gas_input: f32, brake_input:
 
     if !rear_grounded && !front_grounded {
         airborne_time += dt;
-        torque += air_reaction.clamp(-42.0, 42.0);
+        air_rotation += angular_velocity * dt;
+        // Gas pitches the nose up (counter-clockwise, negative in y-down), brake
+        // pitches it down. Authority scales linearly with the analogue slider value.
+        let pitch_accel = -AIR_PITCH_GAS * throttle + AIR_PITCH_BRAKE * brake;
+        torque += air_reaction.clamp(-30.0, 30.0) + pitch_accel * inertia;
         angular_velocity *= (-AIR_DAMPING * dt).exp();
     } else {
+        if was_airborne && airborne_time > 0.08 {
+            let rel_angle = wrap_angle(angle - terrain.slope_at(x).atan());
+            let impact = vy.abs();
+            if impact > 1.5 { land_impact = impact; }
+            if !crashed && impact > LANDING_CRASH_SPEED && rel_angle.abs() > LANDING_CRASH_ANGLE {
+                crashed = true;
+                crash_cause = 1; // roof / driver impact on a bad landing
+                angular_velocity *= 0.25;
+            }
+        }
         airborne_time = 0.0;
+        air_rotation = 0.0;
     }
 
     let current_speed = (vx * vx + vy * vy).sqrt();
@@ -500,6 +555,7 @@ pub fn car_step(s: &mut [f32], p: &Params, dt: f32, gas_input: f32, brake_input:
     if vx.abs() > MAX_SPEED { vx = if vx > 0.0 { 1.0 } else { -1.0 } * MAX_SPEED; }
     x += vx * dt; y += vy * dt; angle += angular_velocity * dt;
     if angle > PI || angle < -PI { angle -= TWO_PI * ((angle + PI) / TWO_PI).floor(); }
+    let long_accel = if dt > 0.0 { (vx - prev_vx) / dt } else { 0.0 };
 
     if !crashed {
         if angle.abs() > 1.5 { flip_time += dt; } else { flip_time = (flip_time - dt * 2.0).max(0.0); }
@@ -530,18 +586,29 @@ pub fn car_step(s: &mut [f32], p: &Params, dt: f32, gas_input: f32, brake_input:
         rear_compression = 0.0; front_compression = 0.0;
         rear_grounded = false; front_grounded = false;
     }
+    let pitch = ((front_compression - rear_compression) / 0.17).clamp(-1.0, 1.0);
     write_state(s, x, y, angle, vx, vy, angular_velocity, wheel_spin_rear, wheel_spin_front,
         wheel_omega_rear, wheel_omega_front, throttle, brake, gear as f32, rpm, shift_timer,
         rear_slip_speed, front_slip_speed, rear_compression, front_compression,
-        rear_grounded, front_grounded, crashed, crash_cause as f32, airborne_time, flip_time, safe_x);
+        rear_grounded, front_grounded, crashed, crash_cause as f32, airborne_time, flip_time, safe_x,
+        rear_load, front_load, long_accel, air_rotation, land_impact, pitch);
     let _ = shifting;
+}
+
+#[inline(always)]
+fn wrap_angle(a: f32) -> f32 {
+    let mut v = a;
+    while v > PI { v -= TWO_PI; }
+    while v < -PI { v += TWO_PI; }
+    v
 }
 
 #[allow(clippy::too_many_arguments)]
 fn write_state(s: &mut [f32], x: f32, y: f32, angle: f32, vx: f32, vy: f32, av: f32,
     wsr: f32, wsf: f32, wor: f32, wof: f32, throttle: f32, brake: f32, gear: f32,
     rpm: f32, shift_timer: f32, rslip: f32, fslip: f32, rcomp: f32, fcomp: f32,
-    rground: bool, fground: bool, crashed: bool, cause: f32, air: f32, flip: f32, safe_x: f32) {
+    rground: bool, fground: bool, crashed: bool, cause: f32, air: f32, flip: f32, safe_x: f32,
+    rear_load: f32, front_load: f32, long_accel: f32, air_rot: f32, land_impact: f32, roll: f32) {
     s[S_X] = x; s[S_Y] = y; s[S_ANGLE] = angle; s[S_VX] = vx; s[S_VY] = vy;
     s[S_AV] = av; s[S_WSR] = wsr; s[S_WSF] = wsf; s[S_WOR] = wor; s[S_WOF] = wof;
     s[S_THROTTLE] = throttle; s[S_BRAKE] = brake; s[S_GEAR] = gear; s[S_RPM] = rpm;
@@ -551,7 +618,10 @@ fn write_state(s: &mut [f32], x: f32, y: f32, angle: f32, vx: f32, vy: f32, av: 
     s[S_FRONT_GROUND] = if fground { 1.0 } else { 0.0 };
     s[S_CRASHED] = if crashed { 1.0 } else { 0.0 };
     s[S_CRASH_CAUSE] = cause; s[S_AIR_TIME] = air; s[S_FLIP_TIME] = flip; s[S_SAFE_X] = safe_x;
-    for i in 27..STATE_LEN { s[i] = 0.0; }
+    s[S_REAR_LOAD] = rear_load; s[S_FRONT_LOAD] = front_load;
+    s[S_LONG_ACCEL] = long_accel; s[S_AIR_ROT] = air_rot;
+    s[S_LAND_IMPACT] = land_impact; s[S_ROLL] = roll;
+    for i in 33..STATE_LEN { s[i] = 0.0; }
 }
 
 /// Fuel burn model shared by gameplay and the Kotlin fallback.
@@ -634,13 +704,68 @@ mod tests {
     }
 
     #[test]
-    fn no_air_control_keeps_angular_velocity_tiny() {
+    fn air_gas_and_brake_pitch_proportionally() {
         let p = params();
         let t = Terrain::new(2024, 0);
-        let mut s = [0.0f32; STATE_LEN];
-        s[S_X] = 95.0; s[S_Y] = t.surface_y(95.0) - 6.0; s[S_SAFE_X] = 95.0;
-        for _ in 0..30 { car_step(&mut s, &p, 1.0 / 120.0, 1.0, 0.0); }
-        assert!(s[S_AV].abs() < 0.30);
+        let run = |gas: f32, brake: f32, steps: usize| -> [f32; STATE_LEN] {
+            let mut s = [0.0f32; STATE_LEN];
+            s[S_X] = 95.0; s[S_Y] = t.surface_y(95.0) - 6.0; s[S_SAFE_X] = 95.0;
+            for _ in 0..steps { car_step(&mut s, &p, 1.0 / 120.0, gas, brake); }
+            s
+        };
+        let low = run(0.2, 0.0, 40);
+        let high = run(0.8, 0.0, 40);
+        assert!(low[S_AV] < -0.1 && high[S_AV] < low[S_AV] * 2.0);
+        let brake = run(0.0, 0.8, 40);
+        assert!(brake[S_AV] > 0.1);
+    }
+
+    #[test]
+    fn partial_throttle_climbs_and_zero_rolls_back() {
+        let p = params();
+        let t = Terrain::new(2024, 0);
+        let mut partial = [0.0f32; STATE_LEN];
+        let mut idle = [0.0f32; STATE_LEN];
+        let start_x = 248.0;
+        for s in [&mut partial, &mut idle] {
+            s[S_X] = start_x; s[S_Y] = t.surface_y(start_x) - WHEEL_Y - WHEEL_RADIUS;
+            s[S_SAFE_X] = start_x;
+        }
+        for _ in 0..360 {
+            car_step(&mut partial, &p, 1.0 / 120.0, 0.40, 0.0);
+            car_step(&mut idle, &p, 1.0 / 120.0, 0.0, 0.0);
+        }
+        assert!(partial[S_X] > start_x + 4.0, "partial x={}", partial[S_X]);
+        assert!(idle[S_X] < start_x - 0.5, "idle x={}", idle[S_X]);
+    }
+
+    #[test]
+    fn suspension_compresses_weight_transfers_and_bad_landing_crashes() {
+        let p = params();
+        let t = Terrain::new(2024, 0);
+        let mut rest = [0.0f32; STATE_LEN];
+        rest[S_X] = 4.0; rest[S_Y] = t.surface_y(4.0) - WHEEL_Y - WHEEL_RADIUS - 1.2;
+        rest[S_SAFE_X] = 4.0;
+        let mut max_comp = 0.0f32;
+        for _ in 0..240 {
+            car_step(&mut rest, &p, 1.0 / 120.0, 0.0, 0.0);
+            max_comp = max_comp.max(rest[S_REAR_COMP]);
+        }
+        assert!(max_comp > 0.03, "suspension should compress on drop: {}", max_comp);
+        // Acceleration transfers load to the rear, braking to the front.
+        let mut acc = [0.0f32; STATE_LEN];
+        acc[S_X] = 4.0; acc[S_Y] = t.surface_y(4.0) - WHEEL_Y - WHEEL_RADIUS; acc[S_SAFE_X] = 4.0;
+        for _ in 0..120 { car_step(&mut acc, &p, 1.0 / 120.0, 1.0, 0.0); }
+        assert!(acc[S_REAR_LOAD] > acc[S_FRONT_LOAD]);
+        let mut brake = acc;
+        for _ in 0..60 { car_step(&mut brake, &p, 1.0 / 120.0, 0.0, 1.0); }
+        assert!(brake[S_FRONT_LOAD] > brake[S_REAR_LOAD]);
+        // Roof-first landing at speed is a crash.
+        let mut crash = [0.0f32; STATE_LEN];
+        crash[S_X] = 4.0; crash[S_Y] = t.surface_y(4.0) - 2.0; crash[S_ANGLE] = PI;
+        crash[S_VY] = 10.0; crash[S_SAFE_X] = 4.0;
+        for _ in 0..120 { car_step(&mut crash, &p, 1.0 / 120.0, 0.0, 0.0); }
+        assert!(crash[S_CRASHED] > 0.5 && crash[S_CRASH_CAUSE] as i32 == 1);
     }
 
     #[test]

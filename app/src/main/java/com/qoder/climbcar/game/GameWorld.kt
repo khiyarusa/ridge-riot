@@ -82,6 +82,8 @@ class GameWorld(
         const val KIND_SMOKE = 1
         const val KIND_SPARK = 2
         const val KIND_GOLD = 3
+        const val KIND_GRASS = 4
+        const val KIND_PEBBLE = 5
         const val COIN_RADIUS = 1.35f
         const val FUEL_RADIUS = 1.55f
         const val FUEL_CAN_REFILL = 42f
@@ -398,11 +400,23 @@ class GameWorld(
     }
 
     private fun buildFuelCans(): List<FuelCan> {
-        val out = ArrayList<FuelCan>(16)
+        val out = ArrayList<FuelCan>(18)
         var x = 122f
         while (x < 2360f) {
-            // Keep cans off steep ramp lips; place near flat run-out sections.
-            out.add(FuelCan(x, terrain.surfaceY(x) - 0.85f))
+            // Keep cans off steep ramp lips and deep water: scan forward to the
+            // nearest flatter landing/run-out within 12 m, otherwise drop slightly.
+            var best = x
+            var bestSlope = abs(terrain.slopeAt(x))
+            var probe = x
+            while (probe < x + 12f && probe < 2360f) {
+                val slope = abs(terrain.slopeAt(probe))
+                if (slope < bestSlope && slope < 0.30f) {
+                    best = probe
+                    bestSlope = slope
+                }
+                probe += 0.75f
+            }
+            out.add(FuelCan(best, terrain.surfaceY(best) - 0.85f))
             x += 148f
         }
         return out
@@ -641,66 +655,64 @@ class GameWorld(
     private fun emitParticles(dt: Float, gas: Float, brake: Float) {
         if (state != GameState.RUNNING) return
         emitTimer += dt
-        if (emitTimer < 0.03f / particleScale.coerceAtLeast(0.3f)) return
+        if (emitTimer < 0.025f / particleScale.coerceAtLeast(0.3f)) return
         emitTimer = 0f
 
-        if (gas > 0.12f && car.rearGrounded) {
-            val wheel = car.rearWheel
-            val speedScale = min(1f, car.speed / 12f)
-            addParticle(
-                wheel.x - 0.25f, wheel.y + 0.18f,
-                -1.5f - speedScale * 3f + random.nextFloat() * 1.4f,
-                -0.5f - random.nextFloat() * 1.3f,
-                0.45f + random.nextFloat() * 0.35f,
-                0.055f + random.nextFloat() * 0.07f,
-                KIND_DUST
-            )
-        }
-        // Rolling speed kicks up a steady dust wake even off-throttle, so the
-        // trail reads in motion and sells the weight of the car.
-        if (car.rearGrounded && car.speed > 2.2f) {
-            val wheel = car.rearWheel
-            val kick = min(1f, car.speed / 20f)
-            addParticle(
-                wheel.x - 0.18f, wheel.y + 0.22f,
-                -0.9f - kick * 2.6f + random.nextFloat() * 1.6f,
-                -0.25f - random.nextFloat() * (0.6f + kick * 0.9f),
-                0.38f + random.nextFloat() * 0.42f,
-                0.045f + random.nextFloat() * (0.055f + kick * 0.04f),
-                KIND_DUST
-            )
-        }
-        if (car.frontGrounded && car.speed > 7f && random.nextFloat() < 0.35f) {
-            val wheel = car.frontWheel
-            addParticle(
-                wheel.x + 0.10f, wheel.y + 0.20f,
-                -0.6f + random.nextFloat() * 1.2f,
-                -0.2f - random.nextFloat() * 0.7f,
-                0.30f + random.nextFloat() * 0.30f,
-                0.040f + random.nextFloat() * 0.05f,
-                KIND_DUST
-            )
+        // Per-wheel surface dust: grass clips, dirt/rock pebbles, sand/snow plumes.
+        fun wheelDust(wheel: Vec2, slip: Float, grounded: Boolean, drive: Float) {
+            if (!grounded) return
+            val surface = terrain.surfaceKindAt(wheel.x)
+            val isGrass = surface == SurfaceKind.GRASS
+            val isDirt = surface == SurfaceKind.DIRT || surface == SurfaceKind.ROCK || surface == SurfaceKind.MUD
+            val rollWake = (car.speed / 18f).coerceIn(0f, 1f)
+            val spin = (slip / 9f).coerceIn(0f, 1f)
+            val intensity = min(1f, rollWake * 0.55f + spin * 1.4f + drive * 0.25f)
+            if (intensity > 0.08f) {
+                val count = if (spin > 0.25f) 2 else 1
+                for (k in 0 until count) {
+                    val kind = when {
+                        isGrass && random.nextFloat() < 0.55f -> KIND_GRASS
+                        isDirt && random.nextFloat() < 0.35f -> KIND_PEBBLE
+                        else -> KIND_DUST
+                    }
+                    val spray = if (surface == SurfaceKind.ROCK) 0.45f else 1f
+                    addParticle(
+                        wheel.x - 0.12f - random.nextFloat() * 0.22f,
+                        wheel.y + 0.16f,
+                        -0.8f - intensity * (2.8f + spin * 4.5f) + random.nextFloat() * 1.8f,
+                        -0.25f - random.nextFloat() * (0.7f + intensity * 1.4f),
+                        0.35f + random.nextFloat() * (0.35f + intensity * 0.45f),
+                        (0.040f + random.nextFloat() * (0.045f + intensity * 0.065f)) * spray,
+                        kind
+                    )
+                }
+            }
+            // Wheelspin smoke/dust plume is directly proportional to contact slip.
+            if (slip > 2.2f) {
+                val strength = min(1f, slip / 11f)
+                val plume = 1 + (strength * 2.4f).toInt()
+                for (k in 0 until plume) {
+                    addParticle(
+                        wheel.x - 0.10f - random.nextFloat() * 0.22f,
+                        wheel.y + 0.22f - random.nextFloat() * 0.10f,
+                        -1.2f - strength * 3.4f + random.nextFloat() * 1.6f,
+                        -0.35f - random.nextFloat() * (1.0f + strength * 1.4f),
+                        0.45f + random.nextFloat() * 0.5f,
+                        0.055f + random.nextFloat() * (0.05f + strength * 0.10f),
+                        if (isGrass && random.nextFloat() < 0.4f) KIND_GRASS else KIND_DUST
+                    )
+                }
+            }
         }
 
-        // Tire smoke makes wheelspin and lock-up visible, so the player can hear and
-        // see when they are asking for more grip than the surface has.
-        if (car.rearGrounded && car.rearSlipSpeed > 2.6f) {
-            val wheel = car.rearWheel
-            val strength = min(1f, car.rearSlipSpeed / 11f)
-            addParticle(
-                wheel.x - 0.12f, wheel.y + 0.24f,
-                -1f - strength * 2.5f + random.nextFloat() * 1.2f,
-                -0.4f - random.nextFloat() * 1.1f,
-                0.4f + random.nextFloat() * 0.4f,
-                0.06f + random.nextFloat() * (0.05f + strength * 0.08f),
-                KIND_SMOKE
-            )
-        }
-        if (brake > 0.12f && car.frontGrounded && car.speed > 5f) {
+        wheelDust(car.rearWheel, car.rearSlipSpeed, car.rearGrounded, gas)
+        wheelDust(car.frontWheel, car.frontSlipSpeed, car.frontGrounded, gas * 0.7f)
+
+        if (brake > 0.12f && car.frontGrounded && car.speed > 4f) {
             val wheel = car.frontWheel
             addParticle(
-                wheel.x + 0.10f, wheel.y + 0.24f,
-                -0.8f + random.nextFloat() * 1.2f,
+                wheel.x + 0.08f, wheel.y + 0.22f,
+                -0.6f + random.nextFloat() * 1.2f,
                 -0.3f - random.nextFloat() * 0.9f,
                 0.35f + random.nextFloat() * 0.3f,
                 0.045f + random.nextFloat() * 0.06f,
@@ -708,14 +720,16 @@ class GameWorld(
             )
         }
 
-        if (gas > 0.12f) {
-            val pipe = Vec2(-1.0f, 0.12f).rotated(car.angle)
+        // Exhaust smoke pulses with throttle/load; light haze at idle, thick under gas.
+        val exhaustRate = 0.35f + gas * 1.4f
+        if (random.nextFloat() < exhaustRate * 0.9f) {
+            val pipe = Vec2(-1.02f, 0.30f).rotated(car.angle)
             addParticle(
                 car.x + pipe.x, car.y + pipe.y,
-                -2.2f - random.nextFloat() * 1.2f - car.vx * 0.15f,
-                -0.7f - random.nextFloat() * 0.8f,
-                0.7f + random.nextFloat() * 0.4f,
-                0.07f + random.nextFloat() * 0.08f,
+                -1.8f - gas * 1.6f - random.nextFloat() * 0.9f - car.vx * 0.15f,
+                -0.5f - random.nextFloat() * (0.5f + gas * 0.8f),
+                0.55f + random.nextFloat() * 0.45f,
+                0.030f + gas * 0.04f + random.nextFloat() * 0.045f,
                 KIND_SMOKE
             )
         }
@@ -805,6 +819,17 @@ class GameWorld(
                     KIND_GOLD -> {
                         particle.vy += 2.5f * dt
                         particle.vx *= 1f - 0.5f * dt
+                    }
+
+                    KIND_GRASS -> {
+                        particle.vy += 5.5f * dt
+                        particle.vx *= 1f - 2.8f * dt
+                        particle.vy *= 1f - 1.2f * dt
+                    }
+
+                    KIND_PEBBLE -> {
+                        particle.vy += 11f * dt
+                        particle.vx *= 1f - 0.6f * dt
                     }
 
                     else -> {

@@ -2,6 +2,7 @@ package com.qoder.climbcar.game
 
 import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
@@ -72,9 +73,13 @@ class Car(
         const val BODY_K = 70000f
         const val BODY_C = 4600f
 
-        /** Airborne wheel reaction is real, but tiny compared to the old air control. */
-        const val AIR_REACTION = 0.05f
-        const val AIR_DAMPING = 0.08f
+        /** Airborne wheel reaction plus analogue gas/brake pitch control. */
+        const val AIR_REACTION = 0.04f
+        const val AIR_DAMPING = 0.20f
+        const val AIR_PITCH_GAS = 5.2f
+        const val AIR_PITCH_BRAKE = 5.0f
+        const val LANDING_CRASH_ANGLE = 1.05f
+        const val LANDING_CRASH_SPEED = 6.5f
         const val DRAG = 1.15f
         const val MAX_ANGULAR_VELOCITY = 9f
         const val MAX_SPEED = 33f
@@ -137,6 +142,23 @@ class Car(
     var rearGrounded = false
     var frontGrounded = false
 
+    /** Suspension normal loads (N) and filtered longitudinal acceleration (m/s^2). */
+    var rearLoad = 0f
+        private set
+    var frontLoad = 0f
+        private set
+    var longitudinalAccel = 0f
+        private set
+    /** Accumulated rotation in the current air phase (radians). */
+    var airRotation = 0f
+        private set
+    /** Last touchdown impact speed (m/s), for dust/haptics. */
+    var landImpact = 0f
+        private set
+    /** Normalised body pitch from suspension compression (-1 rear squat..+1 nose dive). */
+    var bodyPitch = 0f
+        private set
+
     var crashed = false
         private set
     var crashCause = CrashCause.NONE
@@ -189,6 +211,12 @@ class Car(
         airborneTime = 0f
         flipTime = 0f
         safeX = startX
+        rearLoad = 0f
+        frontLoad = 0f
+        longitudinalAccel = 0f
+        airRotation = 0f
+        landImpact = 0f
+        bodyPitch = 0f
     }
 
     /** Place the car mid-air, mostly for tests. */
@@ -211,10 +239,16 @@ class Car(
         airborneTime = 0f
         rearGrounded = false
         frontGrounded = false
+        rearLoad = 0f
+        frontLoad = 0f
+        longitudinalAccel = 0f
+        airRotation = 0f
+        landImpact = 0f
+        bodyPitch = 0f
     }
 
     /** State buffer shared with the Rust core; allocated once per car. */
-    private val nativeState = FloatArray(32)
+    private val nativeState = FloatArray(40)
 
     private fun updateNative(dt: Float, gas: Float, brake: Float) {
         val b = nativeState
@@ -231,6 +265,8 @@ class Car(
         b[22] = if (crashed) 1f else 0f
         b[23] = crashCause.ordinal.toFloat()
         b[24] = airborneTime; b[25] = flipTime; b[26] = safeX
+        b[27] = rearLoad; b[28] = frontLoad; b[29] = longitudinalAccel
+        b[30] = airRotation; b[31] = landImpact; b[32] = bodyPitch
         NativeCore.nativeStep(
             b,
             terrain.seed,
@@ -268,6 +304,8 @@ class Car(
             else -> CrashCause.NONE
         }
         airborneTime = b[24]; flipTime = b[25]; safeX = b[26]
+        rearLoad = b[27]; frontLoad = b[28]; longitudinalAccel = b[29]
+        airRotation = b[30]; landImpact = b[31]; bodyPitch = b[32]
     }
 
     /** Boolean compatibility for older call sites and tests. */
@@ -305,6 +343,10 @@ class Car(
         var forceY = mass * GRAVITY
         var torque = 0f
         var airReaction = 0f
+        var rearLoadAcc = 0f
+        var frontLoadAcc = 0f
+        val wasAirborne = isAirborne
+        val prevVx = vx
 
         // ---- automatic gearbox --------------------------------------------
         shiftTimer = (shiftTimer - dt).coerceAtLeast(0f)
@@ -391,6 +433,7 @@ class Car(
                 val damper = suspensionC * if (normalVelocity < 0f) 1.3f else 0.85f
                 val normalForce = (spring - damper * normalVelocity)
                     .coerceIn(0f, MAX_NORMAL_FORCE)
+                if (isRear) rearLoadAcc += normalForce else frontLoadAcc += normalForce
 
                 val tangentVelocity = pointVx * tx + pointVy * ty
 
@@ -408,6 +451,10 @@ class Car(
                         SurfaceKind.MUD -> 2.5f
                         SurfaceKind.WATER -> 2.2f
                         SurfaceKind.ICE -> 0.45f
+                        SurfaceKind.GRASS -> 1.55f
+                        SurfaceKind.DIRT -> 1.75f
+                        SurfaceKind.ROCK -> 1.2f
+                        SurfaceKind.SAND -> 2.0f
                         else -> 1.35f - terrain.biome.grip * 0.35f
                     }
                     wheelTorque -= sign(omega) * ROLLING_TORQUE * surfaceRoll
@@ -418,8 +465,10 @@ class Car(
 
                 // 2) tire force from the slip that remains.
                 val slip = tangentVelocity - newOmega * WHEEL_RADIUS
-                val grip = TRACTION * terrain.biome.grip * gripScale *
+                var grip = TRACTION * terrain.biome.grip * gripScale *
                     profile.tireType.gripFactor(surface) * surfaceGrip(surface)
+                val slipRatio = (abs(slip) / 7.5f).coerceAtMost(1f)
+                grip *= 1f - 0.22f * slipRatio
                 val maxTire = grip * normalForce
                 val tireForce = (-slip * TIRE_STIFFNESS).coerceIn(-maxTire, maxTire)
                 newOmega += (-tireForce * WHEEL_RADIUS / WHEEL_INERTIA) * dt
@@ -514,14 +563,27 @@ class Car(
         }
 
         // ---- air attitude --------------------------------------------------
-        // No gas/brake steering. Only the spinning wheels' reaction torque and a
-        // whiff of aerodynamic damping touch the chassis while it is flying.
+        // Gas pitches the nose up (negative), brake pitches it down; authority
+        // scales linearly with the analogue slider value.
         if (isAirborne) {
             airborneTime += dt
-            torque += airReaction.coerceIn(-42f, 42f)
+            airRotation += angularVelocity * dt
+            val pitchAccel = -AIR_PITCH_GAS * throttle + AIR_PITCH_BRAKE * brake
+            torque += airReaction.coerceIn(-30f, 30f) + pitchAccel * inertia
             angularVelocity *= exp(-AIR_DAMPING * dt)
         } else {
+            if (wasAirborne && airborneTime > 0.08f) {
+                val relAngle = wrapAngle(angle - atan(slopeAt(x)))
+                val impact = abs(vy)
+                if (impact > 1.5f) landImpact = impact
+                if (!crashed && impact > LANDING_CRASH_SPEED && abs(relAngle) > LANDING_CRASH_ANGLE) {
+                    crashed = true
+                    crashCause = CrashCause.ROOF
+                    angularVelocity *= 0.25f
+                }
+            }
             airborneTime = 0f
+            airRotation = 0f
         }
 
         // ---- aerodynamic drag ---------------------------------------------
@@ -545,6 +607,10 @@ class Car(
         x += vx * dt
         y += vy * dt
         angle += angularVelocity * dt
+        longitudinalAccel = if (dt > 0f) (vx - prevVx) / dt else 0f
+        rearLoad = rearLoadAcc
+        frontLoad = frontLoadAcc
+        bodyPitch = ((frontCompression - rearCompression) / 0.17f).coerceIn(-1f, 1f)
 
         // Keep the angle in [-PI, PI]. Long flips would otherwise lose precision and
         // break the roof test after a few barrel rolls.
@@ -617,6 +683,19 @@ class Car(
         crashCause = CrashCause.NONE
         airborneTime = 0f
         flipTime = 0f
+        rearLoad = 0f
+        frontLoad = 0f
+        longitudinalAccel = 0f
+        airRotation = 0f
+        landImpact = 0f
+        bodyPitch = 0f
+    }
+
+    private fun wrapAngle(a: Float): Float {
+        var v = a
+        while (v > PI.toFloat()) v -= TWO_PI
+        while (v < -PI.toFloat()) v += TWO_PI
+        return v
     }
 
     private fun slopeAt(x: Float): Float =
@@ -624,6 +703,10 @@ class Car(
 
     private fun surfaceGrip(kind: SurfaceKind): Float = when (kind) {
         SurfaceKind.GROUND, SurfaceKind.BRIDGE -> 1f
+        SurfaceKind.GRASS -> 0.94f
+        SurfaceKind.DIRT -> 0.86f
+        SurfaceKind.ROCK -> 1.04f
+        SurfaceKind.SAND -> 0.78f
         SurfaceKind.ICE -> 0.72f
         SurfaceKind.WATER -> 0.88f
         SurfaceKind.MUD -> 0.82f

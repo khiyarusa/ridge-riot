@@ -9,5 +9,9 @@ enum class SurfaceKind(val label: String) {
     BRIDGE("Bridge"),
     ICE("Ice"),
     WATER("Water"),
-    MUD("Mud")
+    MUD("Mud"),
+    GRASS("Grass"),
+    DIRT("Dirt"),
+    ROCK("Rock"),
+    SAND("Sand")
 }

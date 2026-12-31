@@ -48,7 +48,7 @@ class Stage01PhysicsTest {
         }
         assertTrue("RWD rear=${rwd.wheelOmegaRear} front=${rwd.wheelOmegaFront}", rwd.wheelOmegaRear > rwd.wheelOmegaFront * 2f)
         assertTrue("FWD front=${fwd.wheelOmegaFront} rear=${fwd.wheelOmegaRear}", fwd.wheelOmegaFront > fwd.wheelOmegaRear * 2f)
-        assertTrue("air pedals still bounded", abs(rwd.angularVelocity) < 0.3f && abs(fwd.angularVelocity) < 0.3f)
+        assertTrue("air pitch torque bounded", abs(rwd.angularVelocity) < 2.5f && abs(fwd.angularVelocity) < 2.5f)
     }
 
     @Test

@@ -19,11 +19,11 @@ JNIEXPORT void JNICALL Java_com_qoder_climbcar_game_NativeCore_nativeStep(
     jfloat dt, jfloat gas, jfloat brake)
 {
     (void)cls;
-    jfloat buf[32];
-    (*env)->GetFloatArrayRegion(env, arr, 0, 32, buf);
+    jfloat buf[40];
+    (*env)->GetFloatArrayRegion(env, arr, 0, 40, buf);
     rr_car_step(buf, seed, biome, biomeGrip, engineScale, gripScale, suspensionScale,
         mass, inertia, frontAxle, rearAxle, frontShare, dragScale, tireType, dt, gas, brake);
-    (*env)->SetFloatArrayRegion(env, arr, 0, 32, buf);
+    (*env)->SetFloatArrayRegion(env, arr, 0, 40, buf);
 }
 
 JNIEXPORT jfloat JNICALL Java_com_qoder_climbcar_game_NativeCore_nativeFuelStep(

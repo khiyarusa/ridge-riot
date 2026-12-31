@@ -133,11 +133,22 @@ class Terrain(val seed: Int = 2024, val biome: Biome = Biome.MEADOW) {
                     KIND_ICE -> SurfaceKind.ICE
                     KIND_WATER -> SurfaceKind.WATER
                     KIND_MUD -> SurfaceKind.MUD
-                    else -> SurfaceKind.GROUND
+                    else -> baseGroundKind(x)
                 }
             }
         }
-        return SurfaceKind.GROUND
+        return baseGroundKind(x)
+    }
+
+    /** Terrain surface varies with biome and deterministic 48 m patches. */
+    private fun baseGroundKind(x: Float): SurfaceKind {
+        if (x < 30f) return SurfaceKind.GROUND
+        val patch = floor(x * 0.021f).toInt() and 3
+        return when (biome) {
+            Biome.MEADOW -> if (patch == 0) SurfaceKind.DIRT else SurfaceKind.GRASS
+            Biome.DESERT -> if (patch == 0 || patch == 2) SurfaceKind.ROCK else SurfaceKind.SAND
+            Biome.SNOW -> if (patch == 1) SurfaceKind.ROCK else SurfaceKind.GROUND
+        }
     }
 
     private fun buildDestructibles(): List<Destructible> {

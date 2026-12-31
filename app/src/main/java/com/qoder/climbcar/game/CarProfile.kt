@@ -16,14 +16,19 @@ enum class TireType(val label: String) {
     fun gripFactor(surface: SurfaceKind): Float = when (this) {
         ALL_TERRAIN -> 1f
         SPORT -> when (surface) {
-            SurfaceKind.BRIDGE, SurfaceKind.GROUND -> 1.05f
+            SurfaceKind.BRIDGE, SurfaceKind.GROUND, SurfaceKind.ROCK -> 1.05f
+            SurfaceKind.GRASS -> 1.02f
+            SurfaceKind.DIRT -> 0.92f
             SurfaceKind.ICE -> 0.72f
             SurfaceKind.WATER, SurfaceKind.MUD -> 0.88f
+            SurfaceKind.SAND -> 0.84f
         }
         OFFROAD -> when (surface) {
-            SurfaceKind.MUD, SurfaceKind.WATER -> 1.15f
+            SurfaceKind.MUD, SurfaceKind.WATER, SurfaceKind.SAND -> 1.15f
+            SurfaceKind.GRASS -> 1.08f
+            SurfaceKind.DIRT -> 1.06f
             SurfaceKind.ICE -> 0.95f
-            SurfaceKind.BRIDGE -> 0.94f
+            SurfaceKind.BRIDGE, SurfaceKind.ROCK -> 0.94f
             SurfaceKind.GROUND -> 1f
         }
     }
