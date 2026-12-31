@@ -56,7 +56,13 @@ data class SaveData(
     /** Last 40 economy ledger entries ("c:+5:run", "g:+1:badge"). */
     var ledger: MutableList<String> = mutableListOf(),
     /** Separate music/ambience toggle (SFX uses soundEnabled). */
-    var musicEnabled: Boolean = true
+    var musicEnabled: Boolean = true,
+    var colorblindMode: Int = 0,
+    var highContrast: Boolean = false,
+    var reducedMotion: Boolean = false,
+    var leftHanded: Boolean = false,
+    var largePedals: Boolean = false,
+    var textScale: Int = 100
 )
 
 /**
@@ -121,6 +127,12 @@ object SaveCodec {
         entries["gems"] = data.gems.toString()
         entries["ledger"] = data.ledger.takeLast(40).joinToString(",") { escape(it) }
         entries["music_enabled"] = data.musicEnabled.toString()
+        entries["colorblind_mode"] = data.colorblindMode.coerceIn(0, 3).toString()
+        entries["high_contrast"] = data.highContrast.toString()
+        entries["reduced_motion"] = data.reducedMotion.toString()
+        entries["left_handed"] = data.leftHanded.toString()
+        entries["large_pedals"] = data.largePedals.toString()
+        entries["text_scale"] = data.textScale.coerceIn(80, 140).toString()
         val body = buildString {
             append(MAGIC).append('\n')
             for ((k, v) in entries) {
@@ -218,7 +230,13 @@ object SaveCodec {
                 history = csv(map["history"]).mapNotNull { it.toFloatOrNull() }.takeLast(20).toMutableList(),
                 gems = map["gems"]?.toInt()?.coerceAtLeast(0) ?: 0,
                 ledger = csv(map["ledger"]).takeLast(40).toMutableList(),
-                musicEnabled = map["music_enabled"]?.toBooleanStrictOrNull() ?: true
+                musicEnabled = map["music_enabled"]?.toBooleanStrictOrNull() ?: true,
+                colorblindMode = (map["colorblind_mode"]?.toInt() ?: 0).coerceIn(0, 3),
+                highContrast = map["high_contrast"]?.toBooleanStrictOrNull() ?: false,
+                reducedMotion = map["reduced_motion"]?.toBooleanStrictOrNull() ?: false,
+                leftHanded = map["left_handed"]?.toBooleanStrictOrNull() ?: false,
+                largePedals = map["large_pedals"]?.toBooleanStrictOrNull() ?: false,
+                textScale = (map["text_scale"]?.toInt() ?: 100).coerceIn(80, 140)
             )
         } catch (_: Exception) {
             null

@@ -5,10 +5,14 @@ import android.app.ActivityManager
 import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Canvas
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
 import android.graphics.RectF
 import android.os.Build
 import android.util.SparseIntArray
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -22,6 +26,8 @@ import com.qoder.climbcar.i18n.Loc
 import com.qoder.climbcar.game.AchievementState
 import com.qoder.climbcar.game.Achievements
 import com.qoder.climbcar.audio.AudioMixer
+import com.qoder.climbcar.game.AccessibilityFilter
+import com.qoder.climbcar.game.AccessibilityOptions
 import com.qoder.climbcar.game.Biome
 import com.qoder.climbcar.game.CarCosmetics
 import com.qoder.climbcar.game.CarProfile
@@ -41,6 +47,7 @@ import com.qoder.climbcar.game.Daily
 import com.qoder.climbcar.game.DailySnapshot
 import com.qoder.climbcar.game.GameListener
 import com.qoder.climbcar.game.GameState
+import com.qoder.climbcar.game.HardwareInput
 import com.qoder.climbcar.game.GameWorld
 import com.qoder.climbcar.game.PlayerStats
 import com.qoder.climbcar.game.Terrain
@@ -140,6 +147,14 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     private var musicEnabled = true
 
     @Volatile
+    private var accessibility = AccessibilityOptions()
+    private var keyGas = false
+    private var keyBrake = false
+    private var padGas = 0f
+    private var padBrake = 0f
+    private val colorFilterPaint = Paint()
+
+    @Volatile
     private var selectedBiome = Biome.MEADOW
 
     @Volatile
@@ -231,6 +246,11 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     private var pendingRewardText: String? = null
 
     private val zones = SparseIntArray()
+
+    init {
+        isFocusable = true
+        isFocusableInTouchMode = true
+    }
 
     private val listener = object : GameListener {
         override fun onCoinCollected(amount: Int) {
@@ -479,6 +499,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                         )
                         fresh.particleScale = quality.particleScale
                         fresh.trackLimit = quality.trackLimit
+                        fresh.reducedMotion = accessibility.reducedMotion
                         fresh.startRun()
                         // Roll a second of attract driving before the first frame
                         // so the title screen opens in motion, not on a parked car.
@@ -520,6 +541,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                     }
                     val drawWorld = world
                     if (canvas != null) {
+                        val filter = accessibility.colorblind > 0
+                        val layer = if (filter) canvas!!.saveLayer(null, colorFilterPaint) else -1
                         if (screen == Screen.GAME && drawWorld != null) {
                             gameRenderer.draw(
                                 canvas!!,
@@ -538,6 +561,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                             val live = attractWorld
                             menuRenderer.draw(canvas!!, buildMenuData(), w, h, menuTime, live)
                         }
+                        if (layer >= 0) canvas!!.restoreToCount(layer)
                     }
                 }
             } catch (ignored: Exception) {
@@ -683,7 +707,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             leaderboard = store.leaderboard(5),
             gems = store.gems,
             achievementPage = achievementPage,
-            musicEnabled = musicEnabled
+            musicEnabled = musicEnabled,
+            accessibility = accessibility
         )
     }
 
@@ -700,6 +725,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         soundEnabled = store.soundEnabled
         hapticsEnabled = store.hapticsEnabled
         musicEnabled = store.musicEnabled
+        accessibility = store.accessibility
+        applyAccessibility()
         selectedMode = store.selectedMode
         weekly = store.weeklySnapshot()
         stageStars = store.stageStarsFor(selectedBiome)
@@ -730,6 +757,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         newWorld.particleScale = quality.particleScale
         newWorld.trackLimit = quality.trackLimit
         newWorld.ghostRun = store.ghostFor(selectedBiome, selectedMode, selectedCar.id)
+        newWorld.reducedMotion = accessibility.reducedMotion
         newWorld.startRun()
 
         synchronized(worldLock) {
@@ -748,6 +776,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             store.recordRun()
             gameRenderer.soundEnabled = soundEnabled
             gameRenderer.quality = quality
+            gameRenderer.accessibility = accessibility
         }
 
         sound.enabled = soundEnabled
@@ -1006,6 +1035,22 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         gameRenderer.quality = quality
         world?.particleScale = quality.particleScale
         world?.trackLimit = quality.trackLimit
+    }
+
+    private fun applyAccessibility() {
+        gameRenderer.accessibility = accessibility
+        world?.reducedMotion = accessibility.reducedMotion
+        attractWorld?.reducedMotion = accessibility.reducedMotion
+        colorFilterPaint.colorFilter = if (accessibility.colorblind > 0) {
+            ColorMatrixColorFilter(ColorMatrix(AccessibilityFilter.colorMatrix(accessibility.colorblind)))
+        } else null
+    }
+
+    private fun updateAccessibility(next: AccessibilityOptions) {
+        accessibility = next
+        store.accessibility = next
+        applyAccessibility()
+        attractDirty = true
     }
 
     private fun detectQuality(): QualityLevel {
@@ -1287,6 +1332,26 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
 
                     layout.resetProgress.contains(x, y) -> showResetDialog()
                     else -> {
+                        val a11yIndex = layout.a11yIndexAt(x, y)
+                        if (a11yIndex >= 0) {
+                            val a = accessibility
+                            val next = when (a11yIndex) {
+                                0 -> a.copy(colorblind = (a.colorblind + 1) % com.qoder.climbcar.game.ColorblindMode.values().size)
+                                1 -> a.copy(highContrast = !a.highContrast)
+                                2 -> a.copy(reducedMotion = !a.reducedMotion)
+                                3 -> a.copy(leftHanded = !a.leftHanded)
+                                4 -> a.copy(largePedals = !a.largePedals)
+                                else -> {
+                                    val scales = intArrayOf(100, 115, 130, 85)
+                                    val at = scales.indexOf(a.textScale).let { if (it < 0) 3 else it }
+                                    a.copy(textScale = scales[(at + 1) % scales.size])
+                                }
+                            }
+                            updateAccessibility(next)
+                            sound.playTick()
+                            haptics.tick(8L, 55)
+                            return
+                        }
                         val qualityIndex = layout.qualityIndexAt(x, y)
                         if (qualityIndex >= 0) {
                             selectQuality(qualityIndex)
@@ -1482,10 +1547,68 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 }
             }
         }
+        if (!gasActive && (keyGas || padGas > 0.02f)) {
+            gasActive = true
+            gasValue = if (keyGas) 1f else padGas
+        }
+        if (!brakeActive && (keyBrake || padBrake > 0.02f)) {
+            brakeActive = true
+            brakeValue = if (keyBrake) 1f else padBrake
+        }
         gasTarget = gasValue
         brakeTarget = brakeValue
         gasHeld = gasActive
         brakeHeld = brakeActive
+    }
+
+    // ------------------------------------------------ keyboard / gamepad
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        if (screen != Screen.GAME || world?.state != GameState.RUNNING) {
+            return super.onKeyDown(keyCode, event)
+        }
+        when (keyCode) {
+            KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_SPACE,
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_R1 -> keyGas = true
+            KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_BUTTON_B,
+            KeyEvent.KEYCODE_BUTTON_L1 -> keyBrake = true
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_A -> keyBrake = true
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_D -> keyGas = true
+            else -> return super.onKeyDown(keyCode, event)
+        }
+        updateInputTargets()
+        return true
+    }
+
+    override fun onKeyUp(keyCode: Int, event: KeyEvent): Boolean {
+        if (screen != Screen.GAME) return super.onKeyUp(keyCode, event)
+        when (keyCode) {
+            KeyEvent.KEYCODE_W, KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_SPACE,
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_R1,
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_D -> keyGas = false
+            KeyEvent.KEYCODE_S, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_BUTTON_B,
+            KeyEvent.KEYCODE_BUTTON_L1, KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_A -> keyBrake = false
+            else -> return super.onKeyUp(keyCode, event)
+        }
+        updateInputTargets()
+        return true
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (screen != Screen.GAME || world?.state != GameState.RUNNING) {
+            return super.onGenericMotionEvent(event)
+        }
+        if (event.action == MotionEvent.ACTION_MOVE) {
+            val r2 = HardwareInput.triggerToPedal(event.getAxisValue(MotionEvent.AXIS_RTRIGGER))
+            val l2 = HardwareInput.triggerToPedal(event.getAxisValue(MotionEvent.AXIS_LTRIGGER))
+            val stickY = HardwareInput.applyDeadZone(event.getAxisValue(MotionEvent.AXIS_Y))
+            val stickZ = HardwareInput.applyDeadZone(event.getAxisValue(MotionEvent.AXIS_Z))
+            padGas = maxOf(r2, HardwareInput.gasFromAxis(stickY))
+            padBrake = maxOf(l2, HardwareInput.brakeFromAxis(stickZ))
+            updateInputTargets()
+            return true
+        }
+        return super.onGenericMotionEvent(event)
     }
 
     private fun cancelInput() {
@@ -1494,6 +1617,10 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         brakeTarget = 0f
         gasHeld = false
         brakeHeld = false
+        keyGas = false
+        keyBrake = false
+        padGas = 0f
+        padBrake = 0f
         gas = 0f
         brake = 0f
     }

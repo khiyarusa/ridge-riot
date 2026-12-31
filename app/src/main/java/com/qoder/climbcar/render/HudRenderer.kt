@@ -5,6 +5,8 @@ import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
+import com.qoder.climbcar.game.AccessibilityFilter
+import com.qoder.climbcar.game.AccessibilityOptions
 import com.qoder.climbcar.game.Controls
 import com.qoder.climbcar.game.DriveMath
 import com.qoder.climbcar.game.GameState
@@ -63,6 +65,11 @@ class HudRenderer {
     private var cachedLayout: GameLayout? = null
     private var cachedLayoutWidth = -1f
     private var cachedLayoutHeight = -1f
+    private var cachedLeftHanded = false
+    private var cachedLargePedals = false
+
+    /** Stage 09 accessibility options: HUD contrast, text scale, pedal layout. */
+    var accessibility: AccessibilityOptions = AccessibilityOptions()
 
     private fun ensureFonts() {
         if (text.typeface !== Fonts.body) text.typeface = Fonts.body
@@ -98,28 +105,34 @@ class HudRenderer {
             drawSlider(
                 canvas, layout.brakeTrack, brake, height,
                 label = Loc.pick("ترمز", "BRAKE"),
-                accent = CORAL,
+                accent = accent(CORAL),
                 exponent = pedalExponent
             )
             drawSlider(
                 canvas, layout.gasTrack, gas, height,
                 label = Loc.pick("گاز", "GAS"),
-                accent = MINT,
+                accent = accent(MINT),
                 exponent = pedalExponent
             )
         }
     }
 
+    private fun accent(color: Int): Int =
+        if (accessibility.highContrast) AccessibilityFilter.highContrastInk(color)
+        else AccessibilityFilter.adjustColor(color, accessibility.colorblind)
+
+    private fun ts(base: Float): Float = base * accessibility.normalizedTextScale
+
     private fun drawGlass(canvas: Canvas, r: RectF, radius: Float, height: Float, border: Int) {
         fill.shader = null
-        fill.color = GLASS
+        fill.color = if (accessibility.highContrast) 0xF005090D.toInt() else GLASS
         canvas.drawRoundRect(r, radius, radius, fill)
         fill.color = 0x12FFFFFF
         rect.set(r.left + radius * 0.4f, r.top + radius * 0.16f, r.right - radius * 0.4f, r.centerY())
         canvas.drawRoundRect(rect, radius * 0.5f, radius * 0.5f, fill)
         stroke.style = Paint.Style.STROKE
         stroke.strokeWidth = max(1.5f, height * 0.0022f)
-        stroke.color = border
+        stroke.color = if (accessibility.highContrast) 0xE6FFFFFF.toInt() else border
         canvas.drawRoundRect(r, radius, radius, stroke)
     }
 
@@ -281,7 +294,7 @@ class HudRenderer {
             Loc.pick("${Fa.number(world.distance.toInt())} متر", "${Fa.number(world.distance.toInt())} m")
         )
         textBlack.textAlign = Paint.Align.RIGHT
-        textBlack.textSize = r.height() * 0.46f
+        textBlack.textSize = ts(r.height() * 0.46f)
         textBlack.color = Color.WHITE
         fitText(textBlack, distanceText, r.width() - pad * 2f - height * 0.006f, r.height() * 0.46f, r.height() * 0.26f)
         canvas.drawText(distanceText, contentRight, r.top + r.height() * 0.45f, textBlack)
@@ -300,7 +313,7 @@ class HudRenderer {
             )
         )
         textBold.textAlign = Paint.Align.RIGHT
-        textBold.textSize = r.height() * 0.25f
+        textBold.textSize = ts(r.height() * 0.25f)
         textBold.color = 0xCCFFD180.toInt()
         fitText(textBold, recordText, r.width() - pad * 2f - height * 0.006f, r.height() * 0.25f, r.height() * 0.16f)
         canvas.drawText(recordText, contentRight, r.top + r.height() * 0.69f, textBold)
@@ -543,10 +556,14 @@ class HudRenderer {
     // ------------------------------------------------------------- helpers
 
     private fun gameLayout(width: Float, height: Float): GameLayout {
-        if (cachedLayout == null || cachedLayoutWidth != width || cachedLayoutHeight != height) {
-            cachedLayout = UiLayout.game(width, height)
+        if (cachedLayout == null || cachedLayoutWidth != width || cachedLayoutHeight != height ||
+            cachedLeftHanded != accessibility.leftHanded || cachedLargePedals != accessibility.largePedals
+        ) {
+            cachedLayout = UiLayout.game(width, height, accessibility.leftHanded, accessibility.largePedals)
             cachedLayoutWidth = width
             cachedLayoutHeight = height
+            cachedLeftHanded = accessibility.leftHanded
+            cachedLargePedals = accessibility.largePedals
         }
         return cachedLayout!!
     }

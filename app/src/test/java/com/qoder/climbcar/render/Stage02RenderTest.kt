@@ -106,7 +106,7 @@ class Stage02RenderTest {
         for ((w, h) in listOf(1280f to 720f, 1920f to 1200f, 800f to 480f)) {
             val menu = UiLayout.menu(w, h)
             val rects = menu.tabs + menu.biomeCards + menu.garageCards + menu.garageUpgrades +
-                menu.cosmeticButtons + menu.qualityChips +
+                menu.cosmeticButtons + menu.a11yChips + menu.qualityChips +
                 menu.sensitivityChips + listOf(
                     menu.start, menu.sound, menu.coinPill, menu.bestPill, menu.editName,
                     menu.soundToggle, menu.hapticsToggle, menu.musicToggle, menu.languageToggle,
@@ -155,6 +155,7 @@ class Stage02RenderTest {
             assertEquals(8, menu.biomeCards.size)
             assertEquals(6, menu.garageUpgrades.size)
             assertEquals(8, menu.cosmeticButtons.size)
+            assertEquals(6, menu.a11yChips.size)
         }
     }
 

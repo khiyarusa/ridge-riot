@@ -196,6 +196,8 @@ class GameWorld(
 
     /** Graphics preset hook: emission counts and the particle ceiling scale with it. */
     var particleScale = 1f
+    /** Accessibility: disables camera shake and dampens camera lead. */
+    var reducedMotion = false
 
     val runGoals = RunGoals(terrain.biome.goalDistance, terrain.biome.goalReward)
     /** Five-step per-biome goal ladder (stage 04); stars cap at three. */
@@ -416,7 +418,7 @@ class GameWorld(
         updatePopups(dt)
 
         updateCamera(dt)
-        shake = max(0f, shake - dt * 2.2f)
+        shake = if (reducedMotion) 0f else max(0f, shake - dt * 2.2f)
     }
 
     private fun simulateStep(gas: Float, brake: Float) {
@@ -718,8 +720,8 @@ class GameWorld(
         val verticalLead = (car.vy * 0.055f).coerceIn(-0.55f, 0.55f)
         val targetX = car.x + lookAhead - viewWidth * 0.36f
         val targetY = car.y - viewHeight * 0.45f + verticalLead
-        val followX = 1f - exp(-5.8f * dt)
-        val followY = 1f - exp(-4.4f * dt)
+        val followX = if (reducedMotion) 0.85f else 1f - exp(-5.8f * dt)
+        val followY = if (reducedMotion) 0.85f else 1f - exp(-4.4f * dt)
         cameraX += (targetX - cameraX) * followX
         cameraY += (targetY - cameraY) * followY
     }

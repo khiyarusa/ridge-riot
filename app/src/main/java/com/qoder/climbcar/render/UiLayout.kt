@@ -25,7 +25,8 @@ class MenuLayout(
     val guideNext: RectF,
     val homeProfile: RectF,
     val homeDaily: RectF,
-    val modePill: RectF
+    val modePill: RectF,
+    val a11yChips: List<RectF>
 ) {
     fun tabIndexAt(x: Float, y: Float): Int {
         for (i in tabs.indices) if (tabs[i].contains(x, y)) return i
@@ -49,6 +50,11 @@ class MenuLayout(
 
     fun cosmeticIndexAt(x: Float, y: Float): Int {
         for (i in cosmeticButtons.indices) if (cosmeticButtons[i].contains(x, y)) return i
+        return -1
+    }
+
+    fun a11yIndexAt(x: Float, y: Float): Int {
+        for (i in a11yChips.indices) if (a11yChips[i].contains(x, y)) return i
         return -1
     }
 
@@ -224,6 +230,20 @@ object UiLayout {
         val autoTop = qualityTop + 2f * (chipH + height * 0.014f)
         qualityChips.add(RectF(qualityLeft, autoTop, qualityRight, autoTop + height * 0.062f))
 
+        // Settings: 2x3 accessibility chips under the graphics column.
+        val a11yTop = height * 0.505f
+        val a11yGap = height * 0.010f
+        val a11yW = (qualityRight - qualityLeft - a11yGap * 2f) / 3f
+        val a11yH = height * 0.062f
+        val a11yChips = ArrayList<RectF>(6)
+        for (i in 0 until 6) {
+            val col = i % 3
+            val row = i / 3
+            val left = qualityRight - (col + 1) * a11yW - col * a11yGap
+            val top = a11yTop + row * (a11yH + a11yGap)
+            a11yChips.add(RectF(left, top, left + a11yW, top + a11yH))
+        }
+
         val leftColRight = contentLeft + contentWidth * 0.46f
         val sensitivityTop = height * 0.495f
         val sensGap = height * 0.010f
@@ -292,11 +312,17 @@ object UiLayout {
             guideNext = guideNext,
             homeProfile = homeProfile,
             homeDaily = homeDaily,
-            modePill = modePill
+            modePill = modePill,
+            a11yChips = a11yChips
         )
     }
 
-    fun game(width: Float, height: Float): GameLayout {
+    fun game(
+        width: Float,
+        height: Float,
+        leftHanded: Boolean = false,
+        largePedals: Boolean = false
+    ): GameLayout {
         val margin = height * 0.030f
         val pauseSize = height * 0.094f
         val pause = RectF(margin, margin, margin + pauseSize, margin + pauseSize)
@@ -366,22 +392,24 @@ object UiLayout {
         // screen height, narrow, with safe corner margins so the middle of the
         // screen stays clear for the car and terrain.
         val pedalMargin = height * 0.032f
-        val pedalWidth = height * 0.118f
-        val pedalHeight = height * 0.305f
+        val pedalWidth = height * if (largePedals) 0.142f else 0.118f
+        val pedalHeight = height * if (largePedals) 0.330f else 0.305f
         val pedalBottom = height - height * 0.040f
         val pedalTop = pedalBottom - pedalHeight
-        val brakeTrack = RectF(
+        val leftTrack = RectF(
             pedalMargin,
             pedalTop,
             pedalMargin + pedalWidth,
             pedalBottom
         )
-        val gasTrack = RectF(
+        val rightTrack = RectF(
             width - pedalMargin - pedalWidth,
             pedalTop,
             width - pedalMargin,
             pedalBottom
         )
+        val brakeTrack = if (leftHanded) rightTrack else leftTrack
+        val gasTrack = if (leftHanded) leftTrack else rightTrack
 
         return GameLayout(
             pause,

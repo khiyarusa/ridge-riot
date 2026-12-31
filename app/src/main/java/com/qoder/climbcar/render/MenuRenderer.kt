@@ -8,6 +8,7 @@ import android.graphics.Path
 import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
+import com.qoder.climbcar.game.AccessibilityOptions
 import com.qoder.climbcar.game.AchievementState
 import com.qoder.climbcar.i18n.Loc
 import com.qoder.climbcar.game.Biome
@@ -80,7 +81,8 @@ data class MenuData(
     val leaderboard: List<Triple<String, Float, Boolean>> = emptyList(),
     val gems: Int = 0,
     val achievementPage: Int = 0,
-    val musicEnabled: Boolean = true
+    val musicEnabled: Boolean = true,
+    val accessibility: AccessibilityOptions = AccessibilityOptions()
 )
 
 /**
@@ -245,7 +247,7 @@ class MenuRenderer {
             transitionStart = time
         }
         lastTime = time
-        val progress = ((time - transitionStart) / 0.17f).coerceIn(0f, 1f)
+        val progress = if (data.accessibility.reducedMotion) 1f else ((time - transitionStart) / 0.17f).coerceIn(0f, 1f)
         val alpha = if (progress >= 1f) 1f else progress * progress * (3f - 2f * progress)
 
         canvas.save()
@@ -2418,6 +2420,44 @@ class MenuRenderer {
             val level = QualityLevel.values()[i]
             val selected = if (data.qualityAuto) false else data.quality.id == level.id
             drawQualityChip(canvas, chip, level.label, level.description, selected, height)
+        }
+        val a11y = data.accessibility
+        val cbLabel = if (Loc.english) a11y.colorblindMode.labelEn else a11y.colorblindMode.label
+        val onOff = { flag: Boolean ->
+            if (flag) Loc.pick("روشن", "On") else Loc.pick("خاموش", "Off")
+        }
+        val a11yLabels: Array<Pair<String, String>> = arrayOf(
+            Pair(Loc.pick("کوررنگی", "Colorblind"), cbLabel),
+            Pair(Loc.pick("کنتراست", "Contrast"), if (a11y.highContrast) Loc.pick("بالا", "High") else Loc.pick("عادی", "Normal")),
+            Pair(Loc.pick("حرکت کم", "Reduced motion"), onOff(a11y.reducedMotion)),
+            Pair(Loc.pick("فرمان چپ", "Left-handed"), onOff(a11y.leftHanded)),
+            Pair(Loc.pick("پدال بزرگ", "Large pedals"), onOff(a11y.largePedals)),
+            Pair(Loc.pick("اندازه متن", "Text size"), "${a11y.textScale}%")
+        )
+        layout.a11yChips.forEachIndexed { i, chip ->
+            val active = when (i) {
+                0 -> a11y.colorblind > 0
+                1 -> a11y.highContrast
+                2 -> a11y.reducedMotion
+                3 -> a11y.leftHanded
+                4 -> a11y.largePedals
+                else -> a11y.textScale != 100
+            }
+            fill.color = if (active) 0x33FFC857 else 0x0DFFFFFF
+            canvas.drawRoundRect(chip, height * 0.012f, height * 0.012f, fill)
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeWidth = max(1.4f, height * 0.0016f)
+            stroke.color = if (active) 0x99FFC857.toInt() else 0x22FFFFFF
+            canvas.drawRoundRect(chip, height * 0.012f, height * 0.012f, stroke)
+            textBold.textAlign = Paint.Align.CENTER
+            textBold.textSize = chip.height() * 0.29f
+            textBold.color = if (active) GOLD else CREAM
+            fitFa(textBold, a11yLabels[i].first, chip.width() - height * 0.012f, textBold.textSize, chip.height() * 0.18f)
+            canvas.drawText(Fa.text(a11yLabels[i].first), chip.centerX(), chip.centerY() - chip.height() * 0.03f, textBold)
+            text.textAlign = Paint.Align.CENTER
+            text.textSize = chip.height() * 0.24f
+            text.color = if (active) GOLD else 0x99CFE4F1.toInt()
+            canvas.drawText(Fa.text(a11yLabels[i].second), chip.centerX(), chip.centerY() + chip.height() * 0.28f, text)
         }
         val autoChip = layout.qualityChips[4]
         drawQualityChip(

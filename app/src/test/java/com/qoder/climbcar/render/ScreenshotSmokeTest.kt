@@ -16,6 +16,7 @@ import com.qoder.climbcar.game.CrashCause
 import com.qoder.climbcar.game.DayPhase
 import com.qoder.climbcar.game.Daily
 import com.qoder.climbcar.game.DailySnapshot
+import com.qoder.climbcar.game.AccessibilityOptions
 import com.qoder.climbcar.game.GameMode
 import com.qoder.climbcar.game.GameState
 import com.qoder.climbcar.game.GameWorld
@@ -396,6 +397,42 @@ class ScreenshotSmokeTest {
                     MenuRenderer().draw(canvas, data, w.toFloat(), h.toFloat(), 3.4f, live)
                 }.let { Shot("$locale-$name-${w}x$h", it.bitmap) }, outDir)
             }
+        }
+    }
+
+    @Test
+    fun rendersStage09AccessibilityHighContrastAndSettingsFaEn() {
+        val outDir = File(System.getProperty("ridge.screenshot.dir") ?: "build/screenshots")
+        val w = 1280
+        val h = 720
+        for (locale in listOf("fa", "en")) {
+            val english = locale == "en"
+            val world = readyWorld(Biome.MEADOW)
+            drive(world, 2.2f, 0.7f)
+            val renderer = GameRenderer()
+            renderer.accessibility = AccessibilityOptions(
+                colorblind = 2, highContrast = true, reducedMotion = true,
+                leftHanded = true, largePedals = true, textScale = 130
+            )
+            save(render(locale, w, h) { canvas ->
+                Loc.setLocale(locale)
+                Fonts.load(context)
+                val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                val c = android.graphics.Canvas(b)
+                renderer.draw(c, world, w.toFloat(), h.toFloat(), 0.7f, 0f, 8.4f, null, null, QualityLevel.HIGH)
+                canvas.drawBitmap(b, 0f, 0f, null)
+            }.let { Shot("$locale-a11y-hud-${w}x$h", it.bitmap) }, outDir)
+
+            val data = menuData(MenuTab.SETTINGS, english).copy(
+                accessibility = AccessibilityOptions(
+                    colorblind = 2, highContrast = true, reducedMotion = true,
+                    leftHanded = true, largePedals = true, textScale = 130
+                )
+            )
+            val live = attractWorld(data, 2.8f)
+            save(render(locale, w, h) { canvas ->
+                MenuRenderer().draw(canvas, data, w.toFloat(), h.toFloat(), 3.4f, live)
+            }.let { Shot("$locale-settings-a11y-${w}x$h", it.bitmap) }, outDir)
         }
     }
 

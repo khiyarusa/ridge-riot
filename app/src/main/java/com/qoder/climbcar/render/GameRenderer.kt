@@ -10,6 +10,8 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import com.qoder.climbcar.game.Biome
+import com.qoder.climbcar.game.AccessibilityFilter
+import com.qoder.climbcar.game.AccessibilityOptions
 import com.qoder.climbcar.game.CrashCause
 import com.qoder.climbcar.i18n.Loc
 import com.qoder.climbcar.game.Decoration
@@ -112,6 +114,7 @@ class GameRenderer {
 
     /** Active graphics preset; GameView updates this when the player changes it. */
     var quality: QualityLevel = QualityLevel.HIGH
+    var accessibility: AccessibilityOptions = AccessibilityOptions()
 
     /**
      * Live attract-mode background used by the menu: the same world renderer and
@@ -143,7 +146,7 @@ class GameRenderer {
         canvas.translate(width * 0.5f, height * 0.55f)
         canvas.scale(zoomA, zoomA)
         canvas.translate(-width * 0.5f, -height * 0.55f)
-        val shakeAmount = world.shake * height * 0.012f
+        val shakeAmount = if (accessibility.reducedMotion) 0f else world.shake * height * 0.012f
         canvas.translate(
             -world.cameraX * ppm + sin(time * 71f) * shakeAmount,
             -world.cameraY * ppm + cos(time * 53f) * shakeAmount * 0.6f
@@ -215,7 +218,7 @@ class GameRenderer {
         canvas.translate(width * 0.5f, height * 0.56f)
         canvas.scale(zoom, zoom)
         canvas.translate(-width * 0.5f, -height * 0.56f)
-        val shakeAmount = world.shake * height * 0.012f
+        val shakeAmount = if (accessibility.reducedMotion) 0f else world.shake * height * 0.012f
         val shakeX = sin(time * 71f) * shakeAmount
         val shakeY = cos(time * 53f) * shakeAmount * 0.6f
         canvas.translate(-world.cameraX * ppm + shakeX, -world.cameraY * ppm + shakeY)
@@ -254,7 +257,7 @@ class GameRenderer {
         drawAtmosphericHaze(canvas, biome, width, height, quality.gradeStrength)
         backdrop.drawColorGrade(canvas, biome, width, height, quality.gradeStrength)
         backdrop.drawWeather(canvas, biome, width, height, time, quality.weatherScale, world.terrain.weather)
-        if (quality.extraEffects) drawSpeedLines(canvas, world, width, height)
+        if (quality.extraEffects && !accessibility.reducedMotion) drawSpeedLines(canvas, world, width, height)
         foreground.draw(
             canvas, biome, width, height, time, world.cameraX,
             quality.detailScale * if (world.state == GameState.RUNNING) 1f else 0.8f
@@ -2424,7 +2427,10 @@ class GameRenderer {
         gas: Float,
         brake: Float,
         pedalExponent: Float
-    ) = hud.drawHud(canvas, world, width, height, gas, brake, pedalExponent)
+    ) {
+        hud.accessibility = accessibility
+        hud.drawHud(canvas, world, width, height, gas, brake, pedalExponent)
+    }
 
     private fun drawPauseOverlay(canvas: Canvas, world: GameWorld, width: Float, height: Float) {
         drawOverlayBackdrop(canvas, width, height)
@@ -2918,7 +2924,7 @@ class GameRenderer {
 
     private fun gameLayout(width: Float, height: Float): GameLayout {
         if (cachedLayout == null || cachedLayoutWidth != width || cachedLayoutHeight != height) {
-            cachedLayout = UiLayout.game(width, height)
+            cachedLayout = UiLayout.game(width, height, accessibility.leftHanded, accessibility.largePedals)
             cachedLayoutWidth = width
             cachedLayoutHeight = height
         }

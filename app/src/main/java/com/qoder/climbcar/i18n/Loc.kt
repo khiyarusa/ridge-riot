@@ -167,6 +167,21 @@ object Loc {
         "چالش هفتگی زدی! +" to "Weekly challenge cleared! +",
         "جام: دور رد شد! +" to "Cup: round cleared! +",
 
+        "قرمز کم‌رنگ" to "Protanopia",
+        "سبز کم‌رنگ" to "Deuteranopia",
+        "آبی کم‌رنگ" to "Tritanopia",
+        "کوررنگی" to "Colorblind",
+        "کنتراست" to "Contrast",
+        "بالا" to "High",
+        "حرکت کم" to "Reduced motion",
+        "روشن" to "On",
+        "خاموش" to "Off",
+        "فرمان چپ" to "Left-handed",
+        "پدال بزرگ" to "Large pedals",
+        "اندازه متن" to "Text size",
+        "موسیقی و محیط" to "Music & ambience",
+        "تم هر محیط و صدای پس‌زمینه" to "Per-biome theme and background ambience",
+
         // Achievements
         "اولین گاز" to "First Throttle",
         "۵۰ متر اول رو بزن." to "Clear the first 50 m.",

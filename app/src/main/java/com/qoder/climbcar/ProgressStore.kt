@@ -2,6 +2,7 @@ package com.qoder.climbcar
 
 import android.content.Context
 import com.qoder.climbcar.game.AchievementDef
+import com.qoder.climbcar.game.AccessibilityOptions
 import com.qoder.climbcar.game.Achievements
 import com.qoder.climbcar.game.Biome
 import com.qoder.climbcar.game.CarCosmetics
@@ -83,6 +84,25 @@ class ProgressStore(context: Context) {
         get() = data.musicEnabled
         set(value) {
             data.musicEnabled = value
+            persist()
+        }
+
+    var accessibility: AccessibilityOptions
+        get() = AccessibilityOptions(
+            colorblind = data.colorblindMode.coerceIn(0, 3),
+            highContrast = data.highContrast,
+            reducedMotion = data.reducedMotion,
+            leftHanded = data.leftHanded,
+            largePedals = data.largePedals,
+            textScale = data.textScale.coerceIn(80, 140)
+        )
+        set(value) {
+            data.colorblindMode = value.colorblind.coerceIn(0, 3)
+            data.highContrast = value.highContrast
+            data.reducedMotion = value.reducedMotion
+            data.leftHanded = value.leftHanded
+            data.largePedals = value.largePedals
+            data.textScale = value.textScale.coerceIn(80, 140)
             persist()
         }
 
@@ -595,7 +615,13 @@ class ProgressStore(context: Context) {
             musicEnabled = data.musicEnabled,
             qualityId = data.qualityId,
             sensitivityIndex = data.sensitivityIndex,
-            locale = data.locale
+            locale = data.locale,
+            colorblindMode = data.colorblindMode,
+            highContrast = data.highContrast,
+            reducedMotion = data.reducedMotion,
+            leftHanded = data.leftHanded,
+            largePedals = data.largePedals,
+            textScale = data.textScale
         )
         data.bestDistance = fresh.bestDistance
         data.coins = fresh.coins
@@ -606,6 +632,12 @@ class ProgressStore(context: Context) {
         data.soundEnabled = fresh.soundEnabled
         data.hapticsEnabled = fresh.hapticsEnabled
         data.musicEnabled = fresh.musicEnabled
+        data.colorblindMode = fresh.colorblindMode
+        data.highContrast = fresh.highContrast
+        data.reducedMotion = fresh.reducedMotion
+        data.leftHanded = fresh.leftHanded
+        data.largePedals = fresh.largePedals
+        data.textScale = fresh.textScale
         data.qualityId = fresh.qualityId
         data.sensitivityIndex = fresh.sensitivityIndex
         data.tutorialSeen = fresh.tutorialSeen
