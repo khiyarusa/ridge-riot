@@ -354,7 +354,7 @@ class Backdrop {
             val seed = hash01(i * 4.73f + 1.9f)
             val seed2 = hash01(i * 8.11f + 4.6f)
             val span = width * (0.14f + seed * 0.13f)
-            val parallax = cameraX * (0.004f + i * 0.0022f)
+            val parallax = cameraX * height * 0.105f * (0.032f + i * 0.010f)
             val x = ((seed * (width + span * 2f) - parallax) % (width + span * 2f) + width + span * 2f) %
                 (width + span * 2f) - span
             val baseY = horizon + height * (0.014f + i * 0.006f)
@@ -412,7 +412,7 @@ class Backdrop {
             val seed = hash01(i * 5.1f + 2.4f)
             val towerH = height * (0.060f + seed * 0.030f)
             val span = width * 1.4f
-            val x = ((seed * span - cameraX * (0.016f + i * 0.003f)) % span + span) % span - width * 0.2f
+            val x = ((seed * span - cameraX * height * 0.105f * (0.055f + i * 0.012f)) % span + span) % span - width * 0.2f
             if (x < -height * 0.1f || x > width + height * 0.1f) continue
             val baseY = horizon - height * (0.030f + seed * 0.014f)
             val topY = baseY - towerH
@@ -450,7 +450,9 @@ class Backdrop {
         val step = (width / (34f + layers * 7f)).coerceIn(8f, 26f)
         for (layer in 0 until layers) {
             val depth = layer.toFloat() / (layers - 1).coerceAtLeast(1).toFloat()
-            val parallax = cameraX * (0.007f + depth * 0.024f)
+            // Stronger near-layer parallax turns the ride into real depth instead
+            // of a flat painted wall.
+            val parallax = cameraX * (0.008f + depth * 0.055f)
             val baseY = horizon - height * (0.145f - depth * 0.150f)
             val amplitude = height * (0.155f - depth * 0.055f)
             val frequency = 0.72f + depth * 1.05f

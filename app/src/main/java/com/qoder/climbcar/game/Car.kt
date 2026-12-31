@@ -25,7 +25,7 @@ enum class CrashCause {
  * "nose up / nose down" authority once the tires leave the ground.  The launch
  * angle you choose at the lip is the angle you land with.  On the ground the
  * pedals are analogue: the wheel torque, tire slip and brake force all scale with
- * how far the player dragged the slider.
+ * how far the player holds the round pedal.
  */
 class Car(
     val terrain: Terrain,

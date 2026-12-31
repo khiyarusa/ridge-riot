@@ -398,9 +398,9 @@ class GameWorld(
     }
 
     private fun buildFuelCans(): List<FuelCan> {
-        val out = ArrayList<FuelCan>(8)
+        val out = ArrayList<FuelCan>(16)
         var x = 122f
-        while (x < 1120f) {
+        while (x < 2360f) {
             // Keep cans off steep ramp lips; place near flat run-out sections.
             out.add(FuelCan(x, terrain.surfaceY(x) - 0.85f))
             x += 148f
@@ -563,17 +563,20 @@ class GameWorld(
     }
 
     private fun updateCamera(dt: Float) {
-        val lookAhead = (car.vx * 0.28f).coerceIn(-2f, 4f)
-        val targetX = car.x + lookAhead - viewWidth * 0.34f
-        val targetY = car.y - viewHeight * 0.45f
-        val followX = 1f - exp(-5.5f * dt)
-        val followY = 1f - exp(-4.2f * dt)
+        // Subtle lookahead in the direction of travel plus a small vertical lead
+        // over jumps, smoothed so the horizon never snaps.
+        val lookAhead = (car.vx * 0.34f).coerceIn(-1.8f, 4.8f)
+        val verticalLead = (car.vy * 0.055f).coerceIn(-0.55f, 0.55f)
+        val targetX = car.x + lookAhead - viewWidth * 0.36f
+        val targetY = car.y - viewHeight * 0.45f + verticalLead
+        val followX = 1f - exp(-5.8f * dt)
+        val followY = 1f - exp(-4.4f * dt)
         cameraX += (targetX - cameraX) * followX
         cameraY += (targetY - cameraY) * followY
     }
 
     private fun snapCamera() {
-        cameraX = car.x - viewWidth * 0.34f
+        cameraX = car.x - viewWidth * 0.36f
         cameraY = car.y - viewHeight * 0.45f
     }
 
@@ -650,6 +653,31 @@ class GameWorld(
                 -0.5f - random.nextFloat() * 1.3f,
                 0.45f + random.nextFloat() * 0.35f,
                 0.055f + random.nextFloat() * 0.07f,
+                KIND_DUST
+            )
+        }
+        // Rolling speed kicks up a steady dust wake even off-throttle, so the
+        // trail reads in motion and sells the weight of the car.
+        if (car.rearGrounded && car.speed > 2.2f) {
+            val wheel = car.rearWheel
+            val kick = min(1f, car.speed / 20f)
+            addParticle(
+                wheel.x - 0.18f, wheel.y + 0.22f,
+                -0.9f - kick * 2.6f + random.nextFloat() * 1.6f,
+                -0.25f - random.nextFloat() * (0.6f + kick * 0.9f),
+                0.38f + random.nextFloat() * 0.42f,
+                0.045f + random.nextFloat() * (0.055f + kick * 0.04f),
+                KIND_DUST
+            )
+        }
+        if (car.frontGrounded && car.speed > 7f && random.nextFloat() < 0.35f) {
+            val wheel = car.frontWheel
+            addParticle(
+                wheel.x + 0.10f, wheel.y + 0.20f,
+                -0.6f + random.nextFloat() * 1.2f,
+                -0.2f - random.nextFloat() * 0.7f,
+                0.30f + random.nextFloat() * 0.30f,
+                0.040f + random.nextFloat() * 0.05f,
                 KIND_DUST
             )
         }

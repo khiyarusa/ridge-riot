@@ -1411,12 +1411,12 @@ class GameRenderer {
                 }
 
                 else -> {
-                    particlePaint.color = withAlpha(dust, (alpha * 52).toInt())
+                    particlePaint.color = withAlpha(dust, (alpha * 68).toInt())
                     canvas.drawCircle(particle.x, particle.y, particle.size * 1.9f, particlePaint)
-                    particlePaint.color = withAlpha(dust, (alpha * 142).toInt())
+                    particlePaint.color = withAlpha(dust, (alpha * 168).toInt())
                     canvas.drawCircle(particle.x, particle.y, particle.size, particlePaint)
                     if (detail > 1.05f) {
-                        particlePaint.color = withAlpha(0xFFFFFFFF.toInt(), (alpha * 46).toInt())
+                        particlePaint.color = withAlpha(0xFFFFFFFF.toInt(), (alpha * 58).toInt())
                         canvas.drawCircle(
                             particle.x - particle.size * 0.28f,
                             particle.y - particle.size * 0.30f,

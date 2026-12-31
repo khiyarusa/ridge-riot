@@ -29,6 +29,16 @@ object Controls {
         else -> 1f
     }
 
+    /**
+     * Throttle/brake ramp speed for the round hold pedals (1/s).  Soft takes a
+     * moment to build, sharp snaps in quickly; both reach 100% under a held thumb.
+     */
+    fun responseRateFor(index: Int): Float = when (index) {
+        0 -> 8f
+        2 -> 42f
+        else -> 20f
+    }
+
     /** Number of 25 % notches crossed between two pedal values. */
     fun notchesCrossed(previous: Float, current: Float): Int {
         val a = (previous.coerceIn(0f, 1f) * 4f).toInt()

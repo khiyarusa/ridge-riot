@@ -21,7 +21,8 @@ class MenuLayout(
     val resetProgress: RectF,
     val guidePrev: RectF,
     val guideNext: RectF,
-    val homeProfile: RectF
+    val homeProfile: RectF,
+    val homeDaily: RectF
 ) {
     fun tabIndexAt(x: Float, y: Float): Int {
         for (i in tabs.indices) if (tabs[i].contains(x, y)) return i
@@ -63,7 +64,9 @@ class GameLayout(
     val crashRestart: RectF,
     val crashMenu: RectF,
     val brakeTrack: RectF,
-    val gasTrack: RectF
+    val gasTrack: RectF,
+    val speedFuel: RectF,
+    val distance: RectF
 )
 
 /**
@@ -71,7 +74,7 @@ class GameLayout(
  * so the buttons you see are exactly the buttons you can tap.
  *
  * Menu: compact top header, a bottom icon dock, live full-bleed scene behind.
- * Game: slim HUD and finger-sized bottom-corner pedal sliders.
+ * Game: minimal top strip and compact round hold pedals in the bottom corners.
  */
 object UiLayout {
 
@@ -113,11 +116,11 @@ object UiLayout {
             tabs.add(RectF(left, dockTop, left + tabWidth, dockBottom))
         }
 
-        // Home: three biome pills in a row under the header.
+        // Home: three compact scenic biome selectors under the header.
         val biomeGap = height * 0.014f
-        val biomeWidth = height * 0.300f
-        val biomeTop = height * 0.115f
-        val biomeHeight = height * 0.082f
+        val biomeWidth = height * 0.285f
+        val biomeTop = height * 0.108f
+        val biomeHeight = height * 0.088f
         val biomeTotal = biomeWidth * 3f + biomeGap * 2f
         val biomeLeft = (width - biomeTotal) / 2f
         val biomeCards = ArrayList<RectF>(3)
@@ -227,15 +230,14 @@ object UiLayout {
         val guidePrev = RectF(contentRight - navW, navTop, contentRight, navTop + navH)
         val guideNext = RectF(contentLeft, navTop, contentLeft + navW, navTop + navH)
 
-        // Home: compact driver plate above the play button on the left.
-        val profileW = height * 0.380f
-        val profileH = height * 0.098f
-        val homeProfile = RectF(
-            contentLeft,
-            start.top - height * 0.022f - profileH,
-            contentLeft + profileW,
-            start.top - height * 0.022f
-        )
+        // Home: compact driver plate + daily challenge flank the play button so
+        // the middle of the screen stays open for the live attract run.
+        val sideH = height * 0.088f
+        val sideTop = start.centerY() - sideH / 2f
+        val profileW = height * 0.360f
+        val homeProfile = RectF(margin, sideTop, margin + profileW, sideTop + sideH)
+        val dailyW = height * 0.380f
+        val homeDaily = RectF(width - margin - dailyW, sideTop, width - margin, sideTop + sideH)
 
         return MenuLayout(
             tabs = tabs,
@@ -256,14 +258,24 @@ object UiLayout {
             resetProgress = resetProgress,
             guidePrev = guidePrev,
             guideNext = guideNext,
-            homeProfile = homeProfile
+            homeProfile = homeProfile,
+            homeDaily = homeDaily
         )
     }
 
     fun game(width: Float, height: Float): GameLayout {
-        val margin = height * 0.028f
-        val pauseSize = height * 0.074f
+        val margin = height * 0.030f
+        val pauseSize = height * 0.088f
         val pause = RectF(margin, margin, margin + pauseSize, margin + pauseSize)
+
+        val speedFuel = RectF(
+            pause.right + height * 0.014f,
+            margin,
+            pause.right + height * 0.014f + minOf(height * 0.300f, width * 0.235f),
+            margin + pauseSize
+        )
+        val distanceW = minOf(height * 0.290f, width * 0.225f)
+        val distance = RectF(width - margin - distanceW, margin, width - margin, margin + pauseSize)
 
         val panelWidth = minOf(width * 0.42f, height * 0.98f)
         val panelHeight = height * 0.64f
@@ -312,18 +324,26 @@ object UiLayout {
             crashTop + crashHeight
         )
 
-        // Compact analog pedal rails: thumb-wide but much shorter than before so
-        // the road stays visible on a phone screen.
-        val trackWidth = height * 0.080f
-        val trackHeight = height * 0.335f
-        val trackBottom = height - height * 0.038f
-        val trackTop = trackBottom - trackHeight
-        val brakeTrack = RectF(margin + height * 0.006f, trackTop, margin + height * 0.006f + trackWidth, trackBottom)
+        // Compact round hold pedals in the bottom corners.  The bounding rects
+        // below are the touch targets and the exact discs drawn by HudRenderer;
+        // the top of each pedal stays in the lower 25% of the screen so it never
+        // covers the car or the action line.
+        val pedalRadius = height * 0.105f
+        val pedalMargin = height * 0.036f
+        val pedalProtrusion = pedalRadius * 2f
+        val pedalBottom = height - pedalMargin
+        val pedalTop = pedalBottom - pedalProtrusion
+        val brakeTrack = RectF(
+            pedalMargin,
+            pedalTop,
+            pedalMargin + pedalProtrusion,
+            pedalBottom
+        )
         val gasTrack = RectF(
-            width - margin - height * 0.006f - trackWidth,
-            trackTop,
-            width - margin - height * 0.006f,
-            trackBottom
+            width - pedalMargin - pedalProtrusion,
+            pedalTop,
+            width - pedalMargin,
+            pedalBottom
         )
 
         return GameLayout(
@@ -335,7 +355,9 @@ object UiLayout {
             crashRestart,
             crashMenu,
             brakeTrack,
-            gasTrack
+            gasTrack,
+            speedFuel,
+            distance
         )
     }
 }

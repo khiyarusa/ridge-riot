@@ -110,7 +110,7 @@ class Stage02RenderTest {
                     menu.start, menu.sound, menu.coinPill, menu.bestPill, menu.editName,
                     menu.soundToggle, menu.hapticsToggle, menu.languageToggle,
                     menu.resetTutorial, menu.resetProgress, menu.guidePrev, menu.guideNext,
-                    menu.homeProfile
+                    menu.homeProfile, menu.homeDaily
                 )
             for (r in rects) {
                 assertTrue("$w x $h out of bounds $r", r.left >= -0.5f && r.top >= -0.5f && r.right <= w + 0.5f && r.bottom <= h + 0.5f)
@@ -130,7 +130,8 @@ class Stage02RenderTest {
             val game = UiLayout.game(w, h)
             val gameRects = listOf(
                 game.pause, game.pauseResume, game.pauseRestart, game.pauseMenu, game.pauseSound,
-                game.crashRestart, game.crashMenu, game.brakeTrack, game.gasTrack
+                game.crashRestart, game.crashMenu, game.brakeTrack, game.gasTrack,
+                game.speedFuel, game.distance
             )
             for (r in gameRects) {
                 assertTrue("$w x $h game out of bounds $r", r.left >= -0.5f && r.top >= -0.5f && r.right <= w + 0.5f && r.bottom <= h + 0.5f)
@@ -138,6 +139,12 @@ class Stage02RenderTest {
             }
             assertTrue("pedals overlap", !android.graphics.RectF.intersects(game.brakeTrack, game.gasTrack))
             assertTrue("crash buttons overlap", !android.graphics.RectF.intersects(game.crashRestart, game.crashMenu))
+            assertTrue("pedals should be compact discs, not tall rails", game.brakeTrack.height() <= h * 0.23f)
+            assertTrue("pedals should hug the bottom corners", game.brakeTrack.top >= h * 0.72f && game.gasTrack.top >= h * 0.72f)
+            assertTrue("pedals overlap HUD", !android.graphics.RectF.intersects(game.brakeTrack, game.distance))
+            assertTrue("speed/fuel overlaps distance", !android.graphics.RectF.intersects(game.speedFuel, game.distance))
+            assertTrue("pause overlaps speed/fuel", !android.graphics.RectF.intersects(game.pause, game.speedFuel))
+            assertTrue("pedal safe margin missing", game.brakeTrack.left >= h * 0.02f && game.gasTrack.right <= w - h * 0.02f)
             assertEquals(6, menu.tabs.size)
             assertEquals(5, menu.garageCards.size)
         }

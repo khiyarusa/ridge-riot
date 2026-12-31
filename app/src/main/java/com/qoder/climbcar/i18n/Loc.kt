@@ -184,13 +184,13 @@ object Loc {
         "موتور، برخورد، سکه و رابط" to "Engine, crashes, coins and UI",
         "لرزش" to "Haptics",
         "بازخورد لمسی ماشین" to "Tactile car feedback",
-        "حساسیت کشوی گاز و ترمز" to "Pedal slider sensitivity",
+        "حساسیت پدال گاز و ترمز" to "Pedal response",
         "نرم" to "Soft",
-        "کشش آرام" to "Gentle travel",
+        "کشش آرام" to "Gentle ramp",
         "عادی" to "Normal",
         "تعادل" to "Balanced",
         "تیز" to "Sharp",
-        "واکنش سریع" to "Quick response",
+        "واکنش سریع" to "Snappy",
         "پیشنهاد: حساسیت عادی برای اکثر گوشی‌ها." to "Tip: Normal suits most phones.",
         "گرافیک سنگین‌تر = جزئیات بیشتر، باتری کمتر." to "Heavier graphics = more detail, less battery.",
         "آموزش از اول" to "Restart tutorial",
@@ -199,11 +199,15 @@ object Loc {
         "خودکار" to "Auto",
         "تغییر گرافیک همون لحظه اعمال می‌شه." to "Graphics changes apply immediately.",
         "قدم اول" to "Step one",
-        "گاز و ترمز، دو خط کشویی" to "Throttle and brake, two sliders",
-        "حالا گاز و ترمز دکمه نیستن؛ دو خط کشویی‌ان." to "Throttle and brake are no longer buttons; they are sliders.",
-        "انگشتت رو بذار روی خط و آروم بکش بالا یا پایین." to "Rest a finger on the track and slide up or down.",
-        "بالاتر = فشار بیشتر، پایین‌تر = صفر. دو انگشت هم آزاده." to "Higher = more pressure, lower = zero. Two fingers work together.",
-        "حساسیت کشو رو از تنظیمات عوض کن؛ اول عادی رو امتحان کن." to "Change slider sensitivity in Settings; try Normal first.",
+        "گاز و ترمز، دو پدال گرد" to "Throttle and brake, two round pedals",
+        "دکمه گاز پایین-راست و ترمز پایین-چپ؛ هر کدوم رو نگه داری، همون‌جا فشار می‌خوره." to
+            "Gas sits bottom-right, brake bottom-left; hold one and it bites right away.",
+        "انگشتت رو روی دکمه بذار و نگه دار؛ هرچی بیشتر نگه داری، گاز یا ترمز محکم‌تر می‌شه." to
+            "Rest your thumb on a button and hold; the longer you hold, the harder it bites.",
+        "دو انگشت با هم اوکیه؛ گاز و ترمز هم‌زمان هم آزاده." to
+            "Two thumbs are fine; gas and brake work together.",
+        "حساسیت پدال رو از تنظیمات عوض کن؛ اول عادی رو امتحان کن." to
+            "Change pedal response in Settings; try Normal first.",
         "قدم دوم" to "Step two",
         "تو هوا، فرمان دست تو نیست" to "In the air, you are not steering",
         "وقتی هر چهار چرخ از زمین جدا بشن، کنترل ماشین تمومه." to "Once all four wheels leave the ground, your control is done.",
@@ -277,8 +281,8 @@ object Loc {
         // Tips
         "تو هوا هیچ فرمانی نداری؛ فقط زاویه و سرعتت مهمه." to "No steering in the air; only angle and speed matter.",
         "قبل از رمپ گاز رو تا ته باز کن؛ تو هوا فقط دعا کن." to "Open the throttle before the ramp; in the air you just hope.",
-        "گاز و ترمز کشوین؛ انگشتت رو بکش بالا، نه اینکه بزنی." to "Throttle and brake are sliders; drag up, don't tap.",
-        "ترمز روی شن و برف دیر می‌گیره؛ زودتر پاشنه رو بکش." to "Brakes bite late on sand and snow; ease off earlier.",
+        "گاز و ترمز دو دکمه گردن؛ نگه‌شون دار، ول نکن." to "Gas and brake are round pedals; hold them, don't tap.",
+        "ترمز روی شن و برف دیر می‌گیره؛ زودتر بکوب روش." to "Brakes bite late on sand and snow; get on them earlier.",
         "دنده خودکاره، ولی RPM رو ببین؛ تو دور درست گاز بده." to "Gears are automatic, but watch RPM; feed throttle in the right band.",
         "هر ۱۰۰ متر سکه می‌ده. برو یه ماشین شاخ بخر." to "Every 100 m pays coins. Go buy a cooler car.",
         "سقف خورد یعنی داغون. فرود با زاویه صاف، پاداش داره." to "Roof contact means wrecked. Flat landings pay off.",
@@ -291,7 +295,7 @@ object Loc {
         "دیوانه" to "Maniac",
 
         // Coach / notices
-        "خط گاز رو با انگشت بکش بالا، داداش" to "Drag the throttle track up with your finger, mate",
+        "دکمه سبز گاز رو پایین-راست نگه دار، داداش" to "Hold the round green gas pedal, mate",
         "تو هوا فرمان نداری؛ گاز و ترمز فقط چرخ رو می‌چرخونن" to "No steering in the air; throttle and brake only spin the wheels",
         "زاویه صاف قبل از پرش = فرود نرم. تو هوا کاری دستت نیست." to "Level before the jump = soft landing. You can't fix it mid-air."
     )

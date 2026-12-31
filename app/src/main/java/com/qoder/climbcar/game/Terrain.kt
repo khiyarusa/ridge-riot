@@ -181,10 +181,14 @@ class Terrain(val seed: Int = 2024, val biome: Biome = Biome.MEADOW) {
 
     private fun buildCoinSpots(): List<CoinSpot> {
         val spots = ArrayList<CoinSpot>(64)
+        // Long rolling hills and a long tail of collectibles keep endless runs
+        // rewarding after the hand-authored course ends.
         var x = 62f
-        while (x < 1160f) {
-            if (!insideWhoops(x)) {
+        while (x < 2360f) {
+            if (!insideWhoops(x) && x < 1160f) {
                 spots.add(CoinSpot(x, surfaceY(x) - 1.0f))
+            } else if (x >= 1160f && x % 52f < 26.5f) {
+                spots.add(CoinSpot(x, surfaceY(x) - 1.05f - 0.15f * sin(x * 0.11f)))
             }
             x += 26f
         }

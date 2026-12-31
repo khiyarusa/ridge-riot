@@ -246,15 +246,15 @@ class CarArtist {
         canvas.translate(car.x, car.y)
         canvas.rotate(car.angle * 180f / PI.toFloat())
 
-        val rearY = Car.WHEEL_Y - car.rearCompression * 0.55f
-        val frontY = Car.WHEEL_Y - car.frontCompression * 0.55f
+        val rearY = Car.WHEEL_Y - car.rearCompression * 0.68f
+        val frontY = Car.WHEEL_Y - car.frontCompression * 0.68f
 
         // Body attitude: throttle lifts the nose, braking dips it, and a big
-        // compression difference adds a little extra lean.
+        // compression difference adds a little extra lean so the suspension reads.
         val lean = (
-            (car.throttle - car.brakeInput) * 0.020f +
-                (car.frontCompression - car.rearCompression) * 0.05f
-            ).coerceIn(-0.055f, 0.055f)
+            (car.throttle - car.brakeInput) * 0.028f +
+                (car.frontCompression - car.rearCompression) * 0.075f
+            ).coerceIn(-0.075f, 0.075f)
 
         // Suspension upgrades visibly lift the chassis relative to the wheels.
         canvas.save()

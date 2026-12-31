@@ -49,6 +49,16 @@ class ControlsTest {
     }
 
     @Test
+    fun roundPedalResponseIsMonotonicAcrossPresets() {
+        val soft = Controls.responseRateFor(0)
+        val normal = Controls.responseRateFor(1)
+        val sharp = Controls.responseRateFor(2)
+        assertTrue("soft=$soft normal=$normal sharp=$sharp", soft < normal && normal < sharp)
+        assertTrue(soft >= 4f && sharp <= 60f)
+        assertEquals(normal, Controls.responseRateFor(99), 0.0001f)
+    }
+
+    @Test
     fun notchesCountTwentyFivePercentSteps() {
         assertEquals(0, Controls.notchesCrossed(0.10f, 0.20f))
         assertEquals(2, Controls.notchesCrossed(0.10f, 0.60f))

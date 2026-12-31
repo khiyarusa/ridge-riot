@@ -48,8 +48,8 @@ import kotlin.math.sin
 
 /**
  * SurfaceView game loop with a modern garage shell and the run screen.
- * Analogue pedals are vertical drag tracks; every touch keeps its own pointer id so
- * gas and brake can be modulated at the same time.
+ * Round hold pedals live in the bottom corners; every touch keeps its own pointer
+ * id so gas and brake can be pressed at the same time.
  */
 class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback, Runnable {
 
@@ -403,9 +403,11 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             synchronized(worldLock) {
                 val live = world
                 if (screen == Screen.GAME && live != null) {
-                    val inputRate = 1f - exp(-20f * dt)
-                    gas += (gasTarget - gas) * inputRate
-                    brake += (brakeTarget - brake) * inputRate
+                    val rate = Controls.responseRateFor(sensitivityIndex)
+                    val gasRate = if (gasTarget > gas) rate else rate * 1.6f
+                    val brakeRate = if (brakeTarget > brake) rate else rate * 1.6f
+                    gas += (gasTarget - gas) * (1f - exp(-gasRate * dt))
+                    brake += (brakeTarget - brake) * (1f - exp(-brakeRate * dt))
                     if (gas < 0.002f) gas = 0f
                     if (brake < 0.002f) brake = 0f
 
@@ -440,6 +442,14 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                         fresh.particleScale = quality.particleScale
                         fresh.trackLimit = quality.trackLimit
                         fresh.startRun()
+                        // Roll a second of attract driving before the first frame
+                        // so the title screen opens in motion, not on a parked car.
+                        val ppm = h / 9.6f
+                        repeat(75) {
+                            if (fresh.state == GameState.RUNNING) {
+                                fresh.update(1f / 60f, 0.68f, 0f, w / ppm, h / ppm)
+                            }
+                        }
                         attractWorld = fresh
                         attractDirty = false
                         attractCrashDelay = 0f
@@ -533,8 +543,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                     if (activeCoach() == null) {
                         showCoach(
                             Loc.pick(
-                                "خط گاز رو با انگشت بکش بالا، داداش",
-                                "Drag the throttle track up with your finger, mate"
+                                "دکمه سبز گاز رو پایین-راست نگه دار، داداش",
+                                "Hold the round green gas pedal, mate"
                             ),
                             5.2f
                         )
@@ -939,39 +949,22 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 if (layout.pause.contains(event.x, event.y)) {
                     pauseRun()
                 } else {
-                    assignSlider(event.getPointerId(0), event.getX(0), event.getY(0))
+                    assignPedal(event.getPointerId(0), event.getX(0), event.getY(0))
                 }
             }
 
             MotionEvent.ACTION_POINTER_DOWN -> {
                 val index = event.actionIndex
-                assignSlider(event.getPointerId(index), event.getX(index), event.getY(index))
+                assignPedal(event.getPointerId(index), event.getX(index), event.getY(index))
             }
 
             MotionEvent.ACTION_MOVE -> {
-                val layout = UiLayout.game(width.toFloat(), height.toFloat())
-                val exponent = Controls.exponentFor(sensitivityIndex)
-                val gasTop = layout.gasTrack.top
-                val gasBottom = layout.gasTrack.bottom
-                val brakeTop = layout.brakeTrack.top
-                val brakeBottom = layout.brakeTrack.bottom
                 for (index in 0 until event.pointerCount) {
                     val id = event.getPointerId(index)
-                    var encoded = zones.get(id, -1)
-                    if (encoded < 0) {
-                        // A finger that starts off-track can slide into a pedal rail.
-                        assignSlider(id, event.getX(index), event.getY(index))
-                        encoded = zones.get(id, -1)
+                    if (zones.get(id, -1) < 0) {
+                        // A finger that starts off-pedal can still slide onto one.
+                        assignPedal(id, event.getX(index), event.getY(index))
                     }
-                    if (encoded < 0) continue
-                    val zone = encoded / ZONE_SCALE
-                    val y = event.getY(index)
-                    val value = when (zone) {
-                        ZONE_GAS -> Controls.pedalValue(y, gasTop, gasBottom, exponent)
-                        ZONE_BRAKE -> Controls.pedalValue(y, brakeTop, brakeBottom, exponent)
-                        else -> 0f
-                    }
-                    zones.put(id, encode(zone, value))
                 }
             }
 
@@ -1248,30 +1241,20 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         }
     }
 
-    private fun assignSlider(pointerId: Int, x: Float, y: Float) {
+    private fun assignPedal(pointerId: Int, x: Float, y: Float) {
         val heightF = height.toFloat()
         val layout = UiLayout.game(width.toFloat(), heightF)
-        val exponent = Controls.exponentFor(sensitivityIndex)
         val gasBounds = expanded(layout.gasTrack, heightF)
         val brakeBounds = expanded(layout.brakeTrack, heightF)
         when {
-            gasBounds.contains(x, y) -> {
-                val value = Controls.pedalValue(y, layout.gasTrack.top, layout.gasTrack.bottom, exponent)
-                zones.put(pointerId, encode(ZONE_GAS, value))
-            }
-
-            brakeBounds.contains(x, y) -> {
-                val value = Controls.pedalValue(y, layout.brakeTrack.top, layout.brakeTrack.bottom, exponent)
-                zones.put(pointerId, encode(ZONE_BRAKE, value))
-            }
+            gasBounds.contains(x, y) -> zones.put(pointerId, encode(ZONE_GAS, 1f))
+            brakeBounds.contains(x, y) -> zones.put(pointerId, encode(ZONE_BRAKE, 1f))
         }
     }
 
-    private fun expanded(track: RectF, heightF: Float): RectF {
-        val padX = heightF * 0.055f
-        val padTop = heightF * 0.045f
-        val padBottom = heightF * 0.015f
-        return RectF(track.left - padX, track.top - padTop, track.right + padX, track.bottom + padBottom)
+    private fun expanded(pedal: RectF, heightF: Float): RectF {
+        val pad = heightF * 0.026f
+        return RectF(pedal.left - pad, pedal.top - pad, pedal.right + pad, pedal.bottom + pad)
     }
 
     private fun encode(zone: Int, value: Float): Int =
