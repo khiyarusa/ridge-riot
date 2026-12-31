@@ -7,6 +7,7 @@ class MenuLayout(
     val biomeCards: List<RectF>,
     val garageCards: List<RectF>,
     val garageUpgrades: List<RectF>,
+    val cosmeticButtons: List<RectF>,
     val start: RectF,
     val sound: RectF,
     val coinPill: RectF,
@@ -44,6 +45,11 @@ class MenuLayout(
         return -1
     }
 
+    fun cosmeticIndexAt(x: Float, y: Float): Int {
+        for (i in cosmeticButtons.indices) if (cosmeticButtons[i].contains(x, y)) return i
+        return -1
+    }
+
     fun qualityIndexAt(x: Float, y: Float): Int {
         for (i in qualityChips.indices) if (qualityChips[i].contains(x, y)) return i
         return -1
@@ -78,7 +84,7 @@ class GameLayout(
  */
 object UiLayout {
 
-    private const val TAB_COUNT = 6
+    private const val TAB_COUNT = 7
 
     fun menu(width: Float, height: Float): MenuLayout {
         val margin = height * 0.026f
@@ -140,29 +146,46 @@ object UiLayout {
             startBottom
         )
 
-        // Garage: five selector chips just above the play button.
-        val chipGap = height * 0.012f
-        val chipHeight = height * 0.088f
-        val chipWidth = height * 0.160f
-        val chipsTotal = chipWidth * 5f + chipGap * 4f
-        val chipsLeft = (width - chipsTotal) / 2f
-        val chipsTop = start.top - height * 0.018f - chipHeight
-        val garageCards = ArrayList<RectF>(5)
-        for (i in 0 until 5) {
-            val left = chipsLeft + i * (chipWidth + chipGap)
-            garageCards.add(RectF(left, chipsTop, left + chipWidth, chipsTop + chipHeight))
+        // Garage: twelve selector chips in two rows of six above the play button.
+        val chipGap = height * 0.010f
+        val chipHeight = height * 0.058f
+        val chipWidth = (width - margin * 2f - chipGap * 5f) / 6f
+        val chipsTotal = chipHeight * 2f + chipGap
+        val chipsTop = start.top - height * 0.018f - chipsTotal
+        val garageCards = ArrayList<RectF>(12)
+        for (i in 0 until 12) {
+            val col = i % 6
+            val row = i / 6
+            val left = margin + col * (chipWidth + chipGap)
+            val top = chipsTop + row * (chipHeight + chipGap)
+            garageCards.add(RectF(left, top, left + chipWidth, top + chipHeight))
         }
 
-        // Garage: four upgrade rows stacked on the left side of the car.
+        // Garage: six upgrade rows (5 core lines + fuel) stacked left of the car.
         val upgradeLeft = margin
         val upgradeWidth = height * 0.315f
-        val upgradeHeight = height * 0.086f
-        val upgradeGap = height * 0.012f
-        val upgradeTop = height * 0.165f
-        val garageUpgrades = ArrayList<RectF>(4)
-        for (i in 0 until 4) {
+        val upgradeTop = height * 0.155f
+        val upgradeGap = height * 0.008f
+        val upgradeAvail = (chipsTop - height * 0.012f - upgradeTop).coerceAtLeast(height * 0.30f)
+        val upgradeHeight = (upgradeAvail - upgradeGap * 5f) / 6f
+        val garageUpgrades = ArrayList<RectF>(6)
+        for (i in 0 until 6) {
             val top = upgradeTop + i * (upgradeHeight + upgradeGap)
             garageUpgrades.add(RectF(upgradeLeft, top, upgradeLeft + upgradeWidth, top + upgradeHeight))
+        }
+
+        // Customize tab: eight cycle buttons in two columns for car + driver looks.
+        val cosmeticGap = height * 0.016f
+        val cosmeticTop = height * 0.185f
+        val cosmeticRowH = height * 0.100f
+        val cosmeticW = (width - margin * 2f - cosmeticGap) / 2f
+        val cosmeticButtons = ArrayList<RectF>(8)
+        for (i in 0 until 8) {
+            val col = i % 2
+            val row = i / 2
+            val left = if (col == 0) width - margin - cosmeticW else margin
+            val top = cosmeticTop + row * (cosmeticRowH + height * 0.014f)
+            cosmeticButtons.add(RectF(left, top, left + cosmeticW, top + cosmeticRowH))
         }
 
         val contentLeft = margin
@@ -244,6 +267,7 @@ object UiLayout {
             biomeCards = biomeCards,
             garageCards = garageCards,
             garageUpgrades = garageUpgrades,
+            cosmeticButtons = cosmeticButtons,
             start = start,
             sound = sound,
             coinPill = coinPill,

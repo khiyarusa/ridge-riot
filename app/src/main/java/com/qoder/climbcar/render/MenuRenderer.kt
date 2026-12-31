@@ -12,7 +12,15 @@ import com.qoder.climbcar.game.AchievementState
 import com.qoder.climbcar.i18n.Loc
 import com.qoder.climbcar.game.Biome
 import com.qoder.climbcar.game.Car
+import com.qoder.climbcar.game.CarCosmetics
 import com.qoder.climbcar.game.CarProfile
+import com.qoder.climbcar.game.Cosmetics
+import com.qoder.climbcar.game.DriverCosmetics
+import com.qoder.climbcar.game.DecalStyle
+import com.qoder.climbcar.game.HelmetStyle
+import com.qoder.climbcar.game.OutfitStyle
+import com.qoder.climbcar.game.RoofCargoStyle
+import com.qoder.climbcar.game.WheelStyle
 import com.qoder.climbcar.game.Controls
 import com.qoder.climbcar.game.DailySnapshot
 import com.qoder.climbcar.game.GameWorld
@@ -33,7 +41,8 @@ enum class MenuTab(val label: String) {
     PROFILE("پروفایل"),
     ACHIEVEMENTS("نشان‌ها"),
     SETTINGS("تنظیمات"),
-    GUIDE("راهنما")
+    GUIDE("راهنما"),
+    CUSTOMIZE("تزیین")
 }
 
 class MenuData(
@@ -58,7 +67,9 @@ class MenuData(
     val message: String?,
     val messageLife: Float,
     val english: Boolean = false,
-    val tuning: Tuning = Tuning()
+    val tuning: Tuning = Tuning(),
+    val cosmetics: CarCosmetics = CarCosmetics(),
+    val driverCosmetics: DriverCosmetics = DriverCosmetics()
 )
 
 /**
@@ -242,6 +253,7 @@ class MenuRenderer {
             MenuTab.ACHIEVEMENTS -> drawAchievements(canvas, data, layout, width, height, time)
             MenuTab.SETTINGS -> drawSettings(canvas, data, layout, width, height)
             MenuTab.GUIDE -> drawGuide(canvas, data, layout, width, height, time)
+            MenuTab.CUSTOMIZE -> drawCustomize(canvas, data, layout, width, height, time)
         }
 
         if (layer >= 0) canvas.restoreToCount(layer)
@@ -515,6 +527,15 @@ class MenuRenderer {
                 stroke.color = INK
                 canvas.drawLine(cx, cy - s * 0.55f, cx, cy + s * 0.65f, stroke)
             }
+
+            MenuTab.CUSTOMIZE -> {
+                canvas.drawCircle(cx, cy, s * 0.78f, stroke)
+                canvas.drawCircle(cx, cy, s * 0.30f, fill)
+                for (i in 0 until 3) {
+                    val a = i * (Math.PI * 2.0 / 3.0).toFloat()
+                    canvas.drawCircle(cx + cos(a) * s * 0.55f, cy + sin(a) * s * 0.55f, s * 0.16f, fill)
+                }
+            }
         }
     }
 
@@ -682,7 +703,9 @@ class MenuRenderer {
             showShadow = false,
             detail = data.quality.detailScale,
             time = time,
-            tuning = data.tuning
+            tuning = data.tuning,
+            cosmetics = data.cosmetics,
+            driver = data.driverCosmetics
         )
         canvas.restore()
 
@@ -722,7 +745,13 @@ class MenuRenderer {
         fill.shader = null
         fill.color = withAlpha(GOLD, 0x22 + (pulse * 0x18).toInt())
         canvas.drawCircle(avatarCx, avatarCy, avatarR * (1.14f + pulse * 0.04f), fill)
-        fill.color = data.profile.helmet
+        fill.color = when (data.driverCosmetics.helmet) {
+            1 -> 0xFFF5F5F5.toInt()
+            2 -> 0xFF7CFFB2.toInt()
+            3 -> 0xFFFFC857.toInt()
+            4 -> 0xFF7C4DFF.toInt()
+            else -> data.profile.helmet
+        }
         canvas.drawCircle(avatarCx, avatarCy, avatarR, fill)
         drawFace(canvas, avatarCx, avatarCy - avatarR * 0.10f, avatarR * 0.62f, 0xFF10202B.toInt())
 
@@ -1338,7 +1367,9 @@ class MenuRenderer {
             showShadow = true,
             detail = maxOf(1.15f, data.quality.detailScale),
             time = time,
-            tuning = data.tuning
+            tuning = data.tuning,
+            cosmetics = data.cosmetics,
+            driver = data.driverCosmetics
         )
         canvas.restore()
 
@@ -1348,12 +1379,7 @@ class MenuRenderer {
         val badgeGap = height * 0.090f
         for (part in UpgradePart.values()) {
             val level = data.tuning.level(part)
-            val accent = when (part) {
-                UpgradePart.ENGINE -> CORAL
-                UpgradePart.TIRES -> 0xFF2AA198.toInt()
-                UpgradePart.SUSPENSION -> GOLD
-                UpgradePart.FUEL -> MINT
-            }
+            val accent = upgradeAccent(part)
             val bx = stageLeft + height * 0.055f + part.ordinal * badgeGap
             val by = stageTop + height * 0.040f
             fill.shader = null
@@ -1449,12 +1475,7 @@ class MenuRenderer {
         val maxed = level >= maxLevel
         val cost = part.costFor(level)
         val affordable = !maxed && data.coins >= cost
-        val accent = when (part) {
-            UpgradePart.ENGINE -> CORAL
-            UpgradePart.TIRES -> 0xFF2AA198.toInt()
-            UpgradePart.SUSPENSION -> GOLD
-            UpgradePart.FUEL -> MINT
-        }
+        val accent = upgradeAccent(part)
 
         drawGlass(canvas, r, height * 0.020f, if (maxed) MINT else accent, height)
         if (affordable) {
@@ -1480,12 +1501,7 @@ class MenuRenderer {
 
         // Label and level pips to the left of the icon.
         val textRight = iconCx - iconR - height * 0.012f
-        val label = when (part) {
-            UpgradePart.ENGINE -> Loc.pick("موتور", "Engine")
-            UpgradePart.TIRES -> Loc.pick("تایر", "Tyres")
-            UpgradePart.SUSPENSION -> Loc.pick("تعلیق", "Suspension")
-            UpgradePart.FUEL -> Loc.pick("باک سوخت", "Fuel tank")
-        }
+        val label = Loc.pick(part.label, part.labelEn())
         textBold.textAlign = Paint.Align.RIGHT
         textBold.textSize = r.height() * 0.245f
         textBold.color = CREAM
@@ -1539,6 +1555,114 @@ class MenuRenderer {
         canvas.drawText(Fa.text(pillText), rect.centerX(), rect.centerY() + pillH * 0.16f, textBold)
     }
 
+    private fun upgradeAccent(part: UpgradePart): Int = when (part) {
+        UpgradePart.ENGINE -> CORAL
+        UpgradePart.GEARBOX -> 0xFF9BE7FF.toInt()
+        UpgradePart.TIRES -> 0xFF2AA198.toInt()
+        UpgradePart.SUSPENSION -> GOLD
+        UpgradePart.AERO -> 0xFFB388FF.toInt()
+        UpgradePart.FUEL -> MINT
+    }
+
+    // --------------------------------------------------------------- customize
+
+    private fun drawCustomize(
+        canvas: Canvas,
+        data: MenuData,
+        layout: MenuLayout,
+        width: Float,
+        height: Float,
+        time: Float
+    ) {
+        val margin = height * 0.026f
+        val panelRight = width - margin
+        val panelTop = height * 0.132f
+        val panelBottom = layout.start.top - height * 0.018f
+        drawGlass(canvas, RectF(margin, panelTop, panelRight, panelBottom), height * 0.022f, GOLD, height)
+        textBold.textAlign = Paint.Align.RIGHT
+        textBold.textSize = height * 0.028f
+        textBold.color = CREAM
+        canvas.drawText(
+            Fa.text(Loc.pick("تزیین ماشین و راننده", "Car & driver styling")),
+            panelRight - height * 0.020f,
+            panelTop + height * 0.036f,
+            textBold
+        )
+        val c = Cosmetics.normalized(data.cosmetics)
+        val dr = Cosmetics.normalized(data.driverCosmetics)
+        val labels = arrayOf("رنگ بدنه", "رنگ سقف", "رنگ لهجه", "طرح بدنه", "رینگ چرخ", "بار سقف", "کلاه راننده", "لباس راننده")
+        val labelsEn = arrayOf("Body paint", "Roof colour", "Accent colour", "Body decal", "Wheel style", "Roof cargo", "Driver helmet", "Driver outfit")
+        val values = arrayOf(
+            if (c.paint == 0) "کارخانه" else "رنگ ${c.paint}",
+            if (c.roof == 0) "کارخانه" else "رنگ ${c.roof}",
+            if (c.accent == 0) "کارخانه" else "رنگ ${c.accent}",
+            DecalStyle.values()[c.decal].label,
+            WheelStyle.values()[c.wheel].label,
+            RoofCargoStyle.values()[c.cargo].label,
+            HelmetStyle.values()[dr.helmet].label,
+            OutfitStyle.values()[dr.outfit].label
+        )
+        val valuesEn = arrayOf(
+            if (c.paint == 0) "Factory" else "Colour ${c.paint}",
+            if (c.roof == 0) "Factory" else "Colour ${c.roof}",
+            if (c.accent == 0) "Factory" else "Colour ${c.accent}",
+            DecalStyle.values()[c.decal].label,
+            WheelStyle.values()[c.wheel].label,
+            RoofCargoStyle.values()[c.cargo].label,
+            HelmetStyle.values()[dr.helmet].label,
+            OutfitStyle.values()[dr.outfit].label
+        )
+        val swatch = intArrayOf(
+            if (c.paint == 0) data.profile.body else Cosmetics.PAINT_COLOURS[c.paint],
+            if (c.roof == 0) data.profile.roof else Cosmetics.ROOF_COLOURS[c.roof],
+            if (c.accent == 0) data.profile.accent else Cosmetics.ACCENT_COLOURS[c.accent],
+            data.profile.bodyLight,
+            if (c.wheel == 0) 0xFFE9DFC8.toInt() else 0xFFFFC857.toInt(),
+            data.profile.luggage,
+            data.profile.helmet,
+            data.profile.bodyDark
+        )
+        layout.cosmeticButtons.forEachIndexed { i, r ->
+            val pulse = 0.5f + 0.5f * sin(time * 2.6f + i)
+            drawGlass(canvas, r, height * 0.018f, swatch[i], height)
+            fill.color = withAlpha(swatch[i], 0x44)
+            canvas.drawCircle(r.right - height * 0.055f, r.centerY(), height * 0.030f, fill)
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeWidth = max(1.5f, height * 0.002f)
+            stroke.color = withAlpha(swatch[i], (150 + pulse * 80).toInt())
+            canvas.drawCircle(r.right - height * 0.055f, r.centerY(), height * 0.030f, stroke)
+            fill.color = swatch[i]
+            canvas.drawCircle(r.right - height * 0.055f, r.centerY(), height * 0.018f, fill)
+            textBold.textAlign = Paint.Align.RIGHT
+            textBold.textSize = r.height() * 0.27f
+            textBold.color = CREAM
+            canvas.drawText(
+                Fa.text(Loc.pick(labels[i], labelsEn[i])),
+                r.right - height * 0.100f,
+                r.top + r.height() * 0.40f,
+                textBold
+            )
+            text.textAlign = Paint.Align.RIGHT
+            text.textSize = r.height() * 0.23f
+            text.color = 0xCCFFC857.toInt()
+            canvas.drawText(
+                Fa.text(Loc.pick(values[i], valuesEn[i])),
+                r.right - height * 0.100f,
+                r.top + r.height() * 0.74f,
+                text
+            )
+        }
+        text.textAlign = Paint.Align.CENTER
+        text.textSize = height * 0.019f
+        text.color = 0x88CFE4F1.toInt()
+        canvas.drawText(
+            Fa.text(Loc.pick("هر تغییر ۱۸ سکه (گزینه کارخانه رایگان)", "Each change costs 18 coins (factory option is free)")),
+            width / 2f,
+            panelBottom - height * 0.016f,
+            text
+        )
+    }
+
     private fun drawUpgradeGlyph(
         canvas: Canvas,
         part: UpgradePart,
@@ -1584,6 +1708,33 @@ class MenuRenderer {
                 canvas.drawPath(tempPath, stroke)
                 canvas.drawLine(cx + s * 0.15f, cy - s * 0.85f, cx + s * 0.15f, cy + s * 0.85f, stroke)
                 canvas.drawCircle(cx + s * 0.15f, cy, s * 0.32f, fill)
+            }
+            UpgradePart.GEARBOX -> {
+                // H-pattern gear gate
+                stroke.strokeWidth = max(1.8f, height * 0.0034f)
+                canvas.drawLine(cx - s * 0.62f, cy - s * 0.72f, cx - s * 0.62f, cy + s * 0.72f, stroke)
+                canvas.drawLine(cx, cy - s * 0.72f, cx, cy + s * 0.72f, stroke)
+                canvas.drawLine(cx + s * 0.62f, cy - s * 0.72f, cx + s * 0.62f, cy + s * 0.72f, stroke)
+                canvas.drawLine(cx - s * 0.62f, cy, cx + s * 0.62f, cy, stroke)
+                fill.color = color
+                for (gx in floatArrayOf(-0.62f, 0f, 0.62f)) {
+                    canvas.drawCircle(cx + s * gx, cy - s * 0.72f, s * 0.20f, fill)
+                    canvas.drawCircle(cx + s * gx, cy + s * 0.72f, s * 0.20f, fill)
+                }
+            }
+            UpgradePart.AERO -> {
+                // wind swept wing + airflow lines
+                tempPath.reset()
+                tempPath.moveTo(cx - s * 0.85f, cy - s * 0.20f)
+                tempPath.lineTo(cx + s * 0.50f, cy - s * 0.55f)
+                tempPath.lineTo(cx + s * 0.92f, cy - s * 0.38f)
+                tempPath.lineTo(cx + s * 0.92f, cy - s * 0.05f)
+                tempPath.lineTo(cx - s * 0.30f, cy + s * 0.15f)
+                tempPath.close()
+                canvas.drawPath(tempPath, fill)
+                stroke.strokeWidth = max(1.5f, height * 0.0028f)
+                canvas.drawLine(cx - s * 0.95f, cy + s * 0.45f, cx + s * 0.15f, cy + s * 0.45f, stroke)
+                canvas.drawLine(cx - s * 0.70f, cy + s * 0.72f, cx + s * 0.40f, cy + s * 0.72f, stroke)
             }
             UpgradePart.FUEL -> {
                 rect.set(cx - s * 0.72f, cy - s * 0.80f, cx + s * 0.72f, cy + s * 0.95f)
@@ -1696,7 +1847,13 @@ class MenuRenderer {
         val avatarCy = driverCard.top + height * 0.190f
         fill.color = 0x33FFC857
         canvas.drawCircle(avatarCx, avatarCy, avatarR * 1.16f, fill)
-        fill.color = data.profile.helmet
+        fill.color = when (data.driverCosmetics.helmet) {
+            1 -> 0xFFF5F5F5.toInt()
+            2 -> 0xFF7CFFB2.toInt()
+            3 -> 0xFFFFC857.toInt()
+            4 -> 0xFF7C4DFF.toInt()
+            else -> data.profile.helmet
+        }
         canvas.drawCircle(avatarCx, avatarCy, avatarR, fill)
         drawFace(canvas, avatarCx, avatarCy - avatarR * 0.08f, avatarR * 0.58f, 0xFF10202B.toInt())
 
@@ -1709,7 +1866,10 @@ class MenuRenderer {
         textMedium.textAlign = Paint.Align.CENTER
         textMedium.textSize = height * 0.026f
         textMedium.color = GOLD
-        canvas.drawText(Fa.text(rankFor(data.stats.best)), avatarCx, driverCard.top + height * 0.345f, textMedium)
+        val rankText = if (data.driverCosmetics.title > 0) {
+            Cosmetics.TITLES[data.driverCosmetics.title.coerceIn(0, Cosmetics.TITLES.lastIndex)]
+        } else rankFor(data.stats.best)
+        canvas.drawText(Fa.text(rankText), avatarCx, driverCard.top + height * 0.345f, textMedium)
 
         drawSmallButton(canvas, layout.editName, "تغییر نام", height)
 
@@ -2663,6 +2823,7 @@ class MenuRenderer {
             MenuTab.ACHIEVEMENTS -> "ادامه بده"
             MenuTab.SETTINGS -> "ذخیره شد، بریم"
             MenuTab.GUIDE -> "فهمیدم، بریم"
+            MenuTab.CUSTOMIZE -> "با این تیپ بزن بریم"
             MenuTab.HOME -> "بزن بریم"
         }
         textBlack.textAlign = Paint.Align.CENTER

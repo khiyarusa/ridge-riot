@@ -4,7 +4,10 @@ import android.content.Context
 import com.qoder.climbcar.game.AchievementDef
 import com.qoder.climbcar.game.Achievements
 import com.qoder.climbcar.game.Biome
+import com.qoder.climbcar.game.CarCosmetics
 import com.qoder.climbcar.game.CarProfile
+import com.qoder.climbcar.game.Cosmetics
+import com.qoder.climbcar.game.DriverCosmetics
 import com.qoder.climbcar.game.Daily
 import com.qoder.climbcar.game.DailyChallenge
 import com.qoder.climbcar.game.DailySnapshot
@@ -41,6 +44,8 @@ class ProgressStore(context: Context) {
     private companion object {
         const val LEGACY_FILE = "climb_car"
         const val DEFAULT_NAME = "راننده بی‌نام"
+        const val COSMETIC_COST = 18
+        const val DRIVER_COSMETIC_COST = 15
     }
 
     private fun persist() {
@@ -161,6 +166,58 @@ class ProgressStore(context: Context) {
         UpgradePart.values().associateWith { upgradeLevel(carId, it) }
 
     fun tuningFor(carId: String): Tuning = Tuning.from(upgradesFor(carId))
+
+    /** Cosmetic selection for a car; absent/old saves return factory defaults. */
+    fun cosmeticsFor(carId: String): CarCosmetics =
+        Cosmetics.normalized(data.cosmetics[carId] ?: CarCosmetics())
+
+    var driverCosmetics: DriverCosmetics
+        get() = Cosmetics.normalized(data.driverCosmetics)
+        private set(value) {
+            data.driverCosmetics = Cosmetics.normalized(value)
+            persist()
+        }
+
+    /**
+     * Changes one cosmetic slot. Factory option 0 is free; other looks cost a
+     * small coin fee so cosmetics act as a harmless late-game sink.
+     */
+    fun purchaseCosmetic(carId: String, slot: Int, value: Int): Boolean {
+        if (!isCarOwned(carId)) return false
+        val current = cosmeticsFor(carId)
+        val cost = if (value == 0) 0 else COSMETIC_COST
+        if (cost > 0 && data.coins < cost) return false
+        val next = when (slot) {
+            0 -> current.copy(paint = value)
+            1 -> current.copy(roof = value)
+            2 -> current.copy(accent = value)
+            3 -> current.copy(decal = value)
+            4 -> current.copy(wheel = value)
+            5 -> current.copy(cargo = value)
+            else -> return false
+        }
+        if (Cosmetics.normalized(next) == current) return true
+        data.coins -= cost
+        data.cosmetics[carId] = Cosmetics.normalized(next)
+        persist()
+        return true
+    }
+
+    fun purchaseDriverCosmetic(slot: Int, value: Int): Boolean {
+        val current = driverCosmetics
+        val cost = if (value == 0) 0 else DRIVER_COSMETIC_COST
+        if (cost > 0 && data.coins < cost) return false
+        val next = when (slot) {
+            0 -> current.copy(helmet = value)
+            1 -> current.copy(outfit = value)
+            2 -> current.copy(title = value)
+            else -> return false
+        }
+        if (Cosmetics.normalized(next) == current) return true
+        data.coins -= cost
+        driverCosmetics = next
+        return true
+    }
 
     /** Buys one upgrade level for a car; returns true only when coins were spent. */
     fun purchaseUpgrade(carId: String, part: UpgradePart): Boolean {
@@ -392,6 +449,9 @@ class ProgressStore(context: Context) {
         data.dailyBest = fresh.dailyBest
         data.dailyClaimed = fresh.dailyClaimed
         data.locale = fresh.locale
+        data.upgrades = fresh.upgrades
+        data.cosmetics = fresh.cosmetics
+        data.driverCosmetics = fresh.driverCosmetics
         persist()
     }
 

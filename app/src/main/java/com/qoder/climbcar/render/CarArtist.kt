@@ -9,9 +9,17 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import com.qoder.climbcar.game.Car
+import com.qoder.climbcar.game.CarCosmetics
 import com.qoder.climbcar.game.CarProfile
+import com.qoder.climbcar.game.CarSilhouette
+import com.qoder.climbcar.game.Cosmetics
+import com.qoder.climbcar.game.DecalStyle
+import com.qoder.climbcar.game.DriverCosmetics
+import com.qoder.climbcar.game.OutfitStyle
+import com.qoder.climbcar.game.RoofCargoStyle
 import com.qoder.climbcar.game.Terrain
 import com.qoder.climbcar.game.Tuning
+import com.qoder.climbcar.game.WheelStyle
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -209,19 +217,52 @@ class CarArtist {
     private val rect = RectF()
 
     private var shaderProfile: CarProfile? = null
+    private var shaderPaint = -1
+    private var shaderRoof = -1
+    private var shaderAccent = -1
+    private var shaderHelmet = -1
+    private var activeCosmetics = CarCosmetics()
+    private var activeDriver = DriverCosmetics()
+    private var activeRoof = 0
+    private var activeAccent = 0
+    private var activeHelmet = 0
+    private var activeLuggage = 0
 
-    private fun prepare(profile: CarProfile) {
-        if (shaderProfile != profile) {
+    private fun prepare(profile: CarProfile, cosmetics: CarCosmetics, driver: DriverCosmetics) {
+        val c = Cosmetics.normalized(cosmetics)
+        val dr = Cosmetics.normalized(driver)
+        activeCosmetics = c
+        activeDriver = dr
+        activeRoof = if (c.roof == 0) profile.roof else Cosmetics.ROOF_COLOURS[c.roof]
+        activeAccent = if (c.accent == 0) profile.accent else Cosmetics.ACCENT_COLOURS[c.accent]
+        activeHelmet = if (dr.helmet == 0) profile.helmet else when (dr.helmet) {
+            1 -> 0xFFF5F5F5.toInt()
+            2 -> 0xFF7CFFB2.toInt()
+            3 -> 0xFFFFC857.toInt()
+            else -> 0xFF7C4DFF.toInt()
+        }
+        activeLuggage = profile.luggage
+        if (shaderProfile != profile || shaderPaint != c.paint || shaderRoof != c.roof ||
+            shaderAccent != c.accent || shaderHelmet != dr.helmet
+        ) {
             shaderProfile = profile
+            shaderPaint = c.paint
+            shaderRoof = c.roof
+            shaderAccent = c.accent
+            shaderHelmet = dr.helmet
+            val body = if (c.paint == 0) profile.body else Cosmetics.PAINT_COLOURS[c.paint]
+            val bodyLight = if (c.paint == 0) profile.bodyLight else Atmosphere.lighten(body, 0.34f)
+            val bodyDark = if (c.paint == 0) profile.bodyDark else Atmosphere.darken(body, 0.36f)
+            val bodyShadow = if (c.paint == 0) profile.bodyShadow else Atmosphere.darken(body, 0.56f)
             bodyPaint.shader = LinearGradient(
                 0f, -0.62f, 0f, 0.38f,
                 intArrayOf(
-                    Atmosphere.lighten(profile.bodyLight, 0.34f),
-                    Atmosphere.lighten(profile.bodyLight, 0.12f),
-                    profile.bodyLight,
-                    profile.body,
-                    profile.bodyDark,
-                    Atmosphere.darken(profile.bodyDark, 0.28f)
+                    Atmosphere.lighten(bodyLight, 0.34f),
+                    Atmosphere.lighten(bodyLight, 0.12f),
+                    bodyLight,
+                    body,
+                    bodyDark,
+                    Atmosphere.darken(bodyDark, 0.28f)
                 ),
                 floatArrayOf(0f, 0.14f, 0.32f, 0.58f, 0.84f, 1f),
                 Shader.TileMode.CLAMP
@@ -235,12 +276,12 @@ class CarArtist {
                 floatArrayOf(0f, 0.14f, 0.27f, 0.44f, 0.68f, 0.84f, 1f),
                 Shader.TileMode.CLAMP
             )
-            bodyShadowPaint.color = profile.bodyShadow
-            bodyDarkPaint.color = profile.bodyDark
-            rockerPaint.color = Atmosphere.darken(profile.bodyDark, 0.30f)
-            helmetPaint.color = profile.helmet
+            bodyShadowPaint.color = if (c.paint == 0) profile.bodyShadow else bodyShadow
+            bodyDarkPaint.color = if (c.paint == 0) profile.bodyDark else bodyDark
+            rockerPaint.color = Atmosphere.darken(bodyDarkPaint.color, 0.30f)
+            helmetPaint.color = activeHelmet
             luggagePaint.color = profile.luggage
-            caliperPaint.color = Atmosphere.mix(profile.accent, 0xFFD32F2F.toInt(), 0.45f)
+            caliperPaint.color = Atmosphere.mix(activeAccent, 0xFFD32F2F.toInt(), 0.45f)
         }
     }
 
@@ -255,12 +296,15 @@ class CarArtist {
         braking: Boolean = false,
         detail: Float = 1f,
         time: Float = 0f,
-        tuning: Tuning = Tuning()
+        tuning: Tuning = Tuning(),
+        cosmetics: CarCosmetics = CarCosmetics(),
+        driver: DriverCosmetics = DriverCosmetics()
     ) {
-        prepare(profile)
+        prepare(profile, cosmetics, driver)
         val d = detail.coerceIn(0.35f, 1.6f)
-        val lift = tuning.suspension.coerceIn(0, 4) * 0.020f
-        val wheelScale = 1f + tuning.tires.coerceIn(0, 4) * 0.020f
+        val silhouetteLift = if (profile.silhouette == CarSilhouette.MONSTER) 0.10f else 0f
+        val lift = tuning.suspension.coerceIn(0, 10) * 0.010f + silhouetteLift
+        val wheelScale = (1f + tuning.tires.coerceIn(0, 10) * 0.012f) * profile.wheelVisualScale
 
         if (showShadow) {
             val groundY = terrain.surfaceY(car.x)
@@ -368,6 +412,7 @@ class CarArtist {
         canvas.restore()
 
         drawUpgrades(canvas, profile, tuning, lift, d, braking)
+        drawVariantKit(canvas, car, profile, tuning, lift, d, time)
         drawMudFlaps(canvas, d)
 
         canvas.restore()
@@ -382,10 +427,10 @@ class CarArtist {
         d: Float,
         braking: Boolean
     ) {
-        val engine = tuning.engine.coerceIn(0, 4)
-        val tires = tuning.tires.coerceIn(0, 4)
-        val suspension = tuning.suspension.coerceIn(0, 4)
-        val fuel = tuning.fuel.coerceIn(0, 4)
+        val engine = tuning.engine.coerceIn(0, 10)
+        val tires = tuning.tires.coerceIn(0, 10)
+        val suspension = tuning.suspension.coerceIn(0, 10)
+        val fuel = tuning.fuel.coerceIn(0, 10)
 
         // Tyres: fender flares + chunky tread lugs grow with the tyre line.
         if (tires > 0) {
@@ -428,7 +473,7 @@ class CarArtist {
             stroke.color = 0xFF2E353D.toInt()
             canvas.drawLine(1.04f, -0.08f, 1.07f, 0.30f, stroke)
             canvas.drawLine(1.07f, -0.04f, 1.14f, 0.02f, stroke)
-            val lamps = 1 + engine.coerceAtMost(4)
+            val lamps = 1 + (engine / 2).coerceAtMost(5)
             for (i in 0 until lamps) {
                 val ly = -0.02f + i * 0.085f
                 fill.color = 0xFF232A31.toInt()
@@ -450,7 +495,7 @@ class CarArtist {
             fill.color = 0xFF14191F.toInt()
             rect.set(0.36f, -0.248f, 0.47f, -0.228f)
             canvas.drawRoundRect(rect, 0.010f, 0.010f, fill)
-            if (engine >= 3) {
+            if (engine >= 6) {
                 // Twin exhaust tips at the rear.
                 fill.color = 0xFFCFD7DF.toInt()
                 rect.set(-1.10f, 0.20f, -0.94f, 0.275f)
@@ -463,7 +508,7 @@ class CarArtist {
 
         // Fuel: roof jerry can (or twin cans at high levels) with animated slosh glint.
         if (fuel > 0) {
-            val canCount = if (fuel >= 3) 2 else 1
+            val canCount = if (fuel >= 5) 2 else 1
             for (i in 0 until canCount) {
                 val left = -0.42f - i * 0.02f
                 val right = -0.10f - i * 0.02f
@@ -487,6 +532,300 @@ class CarArtist {
                 fill.color = 0x55FFFFFF
                 rect.set(-0.40f, -0.705f, -0.34f, -0.585f)
                 canvas.drawRoundRect(rect, 0.012f, 0.012f, fill)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------ variants
+
+    /**
+     * Silhouette kit per vehicle family plus cosmetic decals/roof cargo. This is
+     * layered inside the same metre-space transform as the body, so accessories
+     * align with suspension lean and the contact shadow stays untouched.
+     */
+    private fun drawVariantKit(
+        canvas: Canvas,
+        car: Car,
+        profile: CarProfile,
+        tuning: Tuning,
+        lift: Float,
+        d: Float,
+        time: Float
+    ) {
+        if (d <= 0.45f) return
+        val accent = activeAccent
+        val roof = activeRoof
+        when (profile.silhouette) {
+            CarSilhouette.HATCH -> {
+                // roof spoiler lip
+                fill.color = bodyDarkPaint.color
+                rect.set(-0.62f, -0.585f - lift, -0.34f, -0.535f - lift)
+                canvas.drawRoundRect(rect, 0.018f, 0.018f, fill)
+            }
+            CarSilhouette.CITY -> {
+                // compact roof box + round fog lamps
+                fill.color = roof
+                rect.set(-0.20f, -0.665f - lift, 0.20f, -0.575f - lift)
+                canvas.drawRoundRect(rect, 0.040f, 0.040f, fill)
+                for (cx in floatArrayOf(0.90f, 1.00f)) {
+                    fill.color = 0xFFFFF2B0.toInt()
+                    canvas.drawCircle(cx, 0.16f, 0.034f, fill)
+                }
+            }
+            CarSilhouette.COUPE -> {
+                // low rear wing with accent endplates
+                fill.color = bodyDarkPaint.color
+                rect.set(-0.94f, -0.38f - lift, -0.66f, -0.345f - lift)
+                canvas.drawRoundRect(rect, 0.014f, 0.014f, fill)
+                fill.color = accent
+                canvas.drawRect(-0.96f, -0.44f - lift, -0.93f, -0.32f - lift, fill)
+            }
+            CarSilhouette.SANDRAIL -> {
+                // exposed roll hoop + snorkel
+                stroke.style = Paint.Style.STROKE
+                stroke.strokeCap = Paint.Cap.ROUND
+                stroke.strokeWidth = 0.036f
+                stroke.color = bodyDarkPaint.color
+                canvas.drawLine(-0.55f, -0.52f - lift, -0.40f, -0.68f - lift, stroke)
+                canvas.drawLine(-0.40f, -0.68f - lift, 0.22f, -0.68f - lift, stroke)
+                canvas.drawLine(0.22f, -0.68f - lift, 0.34f, -0.54f - lift, stroke)
+                stroke.color = accent
+                canvas.drawLine(0.52f, -0.20f - lift, 0.56f, -0.58f - lift, stroke)
+            }
+            CarSilhouette.GHOST -> {
+                // aerodynamic splitter + accent side blade
+                fill.color = 0xFF20262E.toInt()
+                rect.set(0.88f, 0.25f - lift, 1.10f, 0.30f - lift)
+                canvas.drawRoundRect(rect, 0.012f, 0.012f, fill)
+                fill.color = accent
+                tempPath.reset()
+                tempPath.moveTo(-0.70f, 0.10f)
+                tempPath.lineTo(0.52f, 0.02f)
+                tempPath.lineTo(0.52f, 0.08f)
+                tempPath.lineTo(-0.70f, 0.17f)
+                tempPath.close()
+                canvas.drawPath(tempPath, fill)
+            }
+            CarSilhouette.PICKUP -> {
+                // open cargo bed + ladder rack
+                fill.color = 0xFF1C2127.toInt()
+                rect.set(-0.92f, -0.24f - lift, -0.26f, -0.10f - lift)
+                canvas.drawRoundRect(rect, 0.025f, 0.025f, fill)
+                stroke.style = Paint.Style.STROKE
+                stroke.strokeWidth = 0.028f
+                stroke.color = bodyDarkPaint.color
+                canvas.drawLine(-0.88f, -0.20f - lift, -0.88f, -0.50f - lift, stroke)
+                canvas.drawLine(-0.30f, -0.20f - lift, -0.30f, -0.50f - lift, stroke)
+                canvas.drawLine(-0.88f, -0.50f - lift, -0.30f, -0.50f - lift, stroke)
+            }
+            CarSilhouette.JEEP -> {
+                // roll cage + spare tail wheel
+                stroke.style = Paint.Style.STROKE
+                stroke.strokeCap = Paint.Cap.ROUND
+                stroke.strokeWidth = 0.040f
+                stroke.color = 0xFF20262D.toInt()
+                for (bx in floatArrayOf(-0.56f, -0.10f, 0.38f)) {
+                    canvas.drawLine(bx, -0.48f - lift, bx, -0.72f - lift, stroke)
+                }
+                canvas.drawLine(-0.56f, -0.72f - lift, 0.38f, -0.72f - lift, stroke)
+                fill.color = 0xFF12161B.toInt()
+                canvas.drawCircle(-0.98f, -0.20f - lift, 0.17f, fill)
+                fill.color = 0xFF4A505A.toInt()
+                canvas.drawCircle(-0.98f, -0.20f - lift, 0.07f, fill)
+            }
+            CarSilhouette.BUGGY -> {
+                // rear engine cage + whip antenna
+                stroke.style = Paint.Style.STROKE
+                stroke.strokeCap = Paint.Cap.ROUND
+                stroke.strokeWidth = 0.034f
+                stroke.color = 0xFF20262D.toInt()
+                canvas.drawLine(-0.98f, -0.16f - lift, -0.86f, -0.46f - lift, stroke)
+                canvas.drawLine(-0.86f, -0.46f - lift, -0.54f, -0.50f - lift, stroke)
+                stroke.strokeWidth = 0.018f
+                canvas.drawLine(-0.82f, -0.44f - lift, -0.92f, -0.90f - lift, stroke)
+                fill.color = accent
+                canvas.drawCircle(-0.92f, -0.90f - lift, 0.032f, fill)
+                fill.color = 0xFF303840.toInt()
+                rect.set(-0.94f, -0.04f - lift, -0.62f, 0.22f - lift)
+                canvas.drawRoundRect(rect, 0.030f, 0.030f, fill)
+            }
+            CarSilhouette.MONSTER -> {
+                // giant roof light bar + external fuel tanks
+                fill.color = 0xFF20262D.toInt()
+                rect.set(-0.34f, -0.72f - lift, 0.36f, -0.64f - lift)
+                canvas.drawRoundRect(rect, 0.025f, 0.025f, fill)
+                for (i in 0 until 4) {
+                    fill.color = 0xFFFFF2B0.toInt()
+                    canvas.drawCircle(-0.22f + i * 0.16f, -0.68f - lift, 0.045f, fill)
+                }
+                fill.color = accent
+                rect.set(-0.52f, -0.08f - lift, -0.30f, 0.10f - lift)
+                canvas.drawRoundRect(rect, 0.025f, 0.025f, fill)
+            }
+            CarSilhouette.RALLY -> {
+                // big rear wing + mudflap stripes + door roundel
+                fill.color = bodyDarkPaint.color
+                rect.set(-0.98f, -0.46f - lift, -0.62f, -0.40f - lift)
+                canvas.drawRoundRect(rect, 0.016f, 0.016f, fill)
+                fill.color = accent
+                canvas.drawRect(-1.00f, -0.56f - lift, -0.965f, -0.36f - lift, fill)
+                canvas.drawCircle(0.20f, 0.0f, 0.16f, fill)
+                fill.color = 0xFFF5F5F5.toInt()
+                canvas.drawCircle(0.20f, 0.0f, 0.115f, fill)
+            }
+            CarSilhouette.SNOW -> {
+                // front skis + tall windscreen
+                fill.color = 0xFF20262D.toInt()
+                rect.set(0.78f, 0.32f, 1.32f, 0.385f)
+                canvas.drawRoundRect(rect, 0.026f, 0.026f, fill)
+                rect.set(-0.88f, 0.32f, -0.30f, 0.385f)
+                canvas.drawRoundRect(rect, 0.026f, 0.026f, fill)
+                fill.color = withAlpha(accent, 0x66)
+                tempPath.reset()
+                tempPath.moveTo(0.34f, -0.50f - lift)
+                tempPath.lineTo(0.62f, -0.62f - lift)
+                tempPath.lineTo(0.66f, -0.24f - lift)
+                tempPath.close()
+                canvas.drawPath(tempPath, fill)
+            }
+            CarSilhouette.MOON -> {
+                // solar panel + dish antenna + purple glow strip
+                fill.color = 0xFF1B2A3A.toInt()
+                rect.set(-0.72f, -0.74f - lift, -0.10f, -0.60f - lift)
+                canvas.drawRoundRect(rect, 0.020f, 0.020f, fill)
+                stroke.style = Paint.Style.STROKE
+                stroke.strokeWidth = 0.020f
+                stroke.color = 0xFF6C8EA8.toInt()
+                for (i in 1 until 4) {
+                    val px = -0.72f + i * 0.155f
+                    canvas.drawLine(px, -0.74f - lift, px, -0.60f - lift, stroke)
+                }
+                canvas.drawLine(-0.55f, -0.62f - lift, -0.66f, -0.88f - lift, stroke)
+                fill.color = accent
+                canvas.drawCircle(-0.68f, -0.90f - lift, 0.085f, fill)
+                canvas.save()
+                canvas.clipPath(bodyPath)
+                fill.color = withAlpha(accent, 0xCC)
+                rect.set(-0.98f, 0.16f, 1.02f, 0.225f)
+                canvas.drawRect(rect, fill)
+                canvas.restore()
+            }
+        }
+        // Rubber roof line recoloured by the roof cosmetic.
+        if (d > 0.6f) {
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeCap = Paint.Cap.ROUND
+            stroke.strokeWidth = 0.038f
+            stroke.color = roof
+            canvas.drawLine(-0.55f, -0.565f - lift, 0.27f, -0.565f - lift, stroke)
+        }
+        // Window decal / livery pattern clipped to the body shell.
+        val decal = DecalStyle.values()[activeCosmetics.decal.coerceIn(0, DecalStyle.values().lastIndex)]
+        if (decal != DecalStyle.NONE) {
+            canvas.save()
+            canvas.clipPath(bodyPath)
+            when (decal) {
+                DecalStyle.STRIPE -> {
+                    fill.color = withAlpha(accent, 0xD8)
+                    tempPath.reset()
+                    tempPath.moveTo(-1.0f, 0.02f)
+                    tempPath.lineTo(1.0f, -0.08f)
+                    tempPath.lineTo(1.0f, -0.02f)
+                    tempPath.lineTo(-1.0f, 0.08f)
+                    tempPath.close()
+                    canvas.drawPath(tempPath, fill)
+                }
+                DecalStyle.FLAMES -> {
+                    fill.color = 0xFFFF7043.toInt()
+                    for (i in 0 until 5) {
+                        val fx = -0.95f + i * 0.38f + ((time * 0.05f) % 0.10f)
+                        tempPath.reset()
+                        tempPath.moveTo(fx, 0.16f)
+                        tempPath.lineTo(fx + 0.20f, 0.02f)
+                        tempPath.lineTo(fx + 0.34f, 0.12f)
+                        tempPath.lineTo(fx + 0.16f, 0.24f)
+                        tempPath.close()
+                        canvas.drawPath(tempPath, fill)
+                    }
+                }
+                DecalStyle.CHEVRON -> {
+                    fill.color = 0xFFF5F5F5.toInt()
+                    for (i in 0 until 8) {
+                        for (j in 0 until 2) {
+                            val cx = -0.95f + i * 0.25f
+                            val cy = -0.10f + j * 0.20f
+                            rect.set(cx, cy, cx + 0.125f, cy + 0.10f)
+                            if ((i + j) % 2 == 0) canvas.drawRect(rect, fill)
+                        }
+                    }
+                }
+                DecalStyle.CAMO -> {
+                    val camo = intArrayOf(0xFF4B5320.toInt(), 0xFF6B8E23.toInt(), 0xFF3E3E2E.toInt())
+                    for (i in 0 until 10) {
+                        val seed = ((i * 37) % 100) / 100f
+                        val seed2 = ((i * 61) % 100) / 100f
+                        fill.color = withAlpha(camo[i % camo.size], 0xD0)
+                        canvas.drawCircle(-0.9f + seed * 1.8f, -0.10f + seed2 * 0.32f, 0.14f, fill)
+                    }
+                }
+                DecalStyle.NUMBER -> {
+                    fill.color = 0xFFF5F5F5.toInt()
+                    canvas.drawCircle(0.18f, 0.03f, 0.17f, fill)
+                    textPaint.textSize = 0.22f
+                    textPaint.color = 0xFF20262D.toInt()
+                    canvas.drawText("12", 0.18f, 0.11f, textPaint)
+                    textPaint.color = 0xE8FFFFFF.toInt()
+                }
+                else -> Unit
+            }
+            canvas.restore()
+        }
+        // Roof cargo cosmetic overrides any upgrade canisters with a chosen look.
+        when (RoofCargoStyle.values()[activeCosmetics.cargo.coerceIn(0, RoofCargoStyle.values().lastIndex)]) {
+            RoofCargoStyle.NONE -> Unit
+            RoofCargoStyle.JERRY -> {
+                fill.shader = null
+                fill.color = 0xFFD94A32.toInt()
+                rect.set(-0.40f, -0.72f - lift, -0.10f, -0.57f - lift)
+                canvas.drawRoundRect(rect, 0.035f, 0.035f, fill)
+            }
+            RoofCargoStyle.SPARE -> {
+                fill.color = 0xFF15191E.toInt()
+                canvas.drawCircle(-0.24f, -0.64f - lift, 0.16f, fill)
+                fill.color = 0xFF8D949C.toInt()
+                canvas.drawCircle(-0.24f, -0.64f - lift, 0.07f, fill)
+            }
+            RoofCargoStyle.ROOFBOX -> {
+                fill.color = 0xFF2B3138.toInt()
+                rect.set(-0.48f, -0.72f - lift, 0.28f, -0.58f - lift)
+                canvas.drawRoundRect(rect, 0.055f, 0.055f, fill)
+                stroke.style = Paint.Style.STROKE
+                stroke.strokeWidth = 0.018f
+                stroke.color = withAlpha(accent, 0xCC)
+                canvas.drawLine(-0.42f, -0.65f - lift, 0.22f, -0.65f - lift, stroke)
+            }
+            RoofCargoStyle.LIGHTS -> {
+                fill.color = 0xFF20262D.toInt()
+                rect.set(-0.30f, -0.70f - lift, 0.26f, -0.63f - lift)
+                canvas.drawRoundRect(rect, 0.020f, 0.020f, fill)
+                for (i in 0 until 3) {
+                    fill.color = 0xFFFFF2B0.toInt()
+                    canvas.drawCircle(-0.18f + i * 0.16f, -0.665f - lift, 0.036f, fill)
+                }
+            }
+            RoofCargoStyle.FLAG -> {
+                stroke.style = Paint.Style.STROKE
+                stroke.strokeWidth = 0.018f
+                stroke.color = 0xFF20262D.toInt()
+                canvas.drawLine(-0.58f, -0.56f - lift, -0.58f, -0.90f - lift, stroke)
+                val wave = sin(time * 5.5f) * 0.045f
+                fill.color = accent
+                tempPath.reset()
+                tempPath.moveTo(-0.58f, -0.90f - lift)
+                tempPath.lineTo(-0.30f, -0.85f - lift + wave)
+                tempPath.lineTo(-0.58f, -0.76f - lift)
+                tempPath.close()
+                canvas.drawPath(tempPath, fill)
             }
         }
     }
@@ -594,6 +933,14 @@ class CarArtist {
     ) {
         canvas.save()
         canvas.translate(cx, cy)
+        when (activeCosmetics.wheel) {
+            WheelStyle.STEEL.ordinal -> { rimPaint.color = 0xFF8D949C.toInt(); rimDarkPaint.color = 0xFF565C64.toInt() }
+            WheelStyle.RALLY.ordinal -> { rimPaint.color = 0xFFF4F1E8.toInt(); rimDarkPaint.color = 0xFFB7B2A6.toInt() }
+            WheelStyle.GOLD.ordinal -> { rimPaint.color = 0xFFFFC857.toInt(); rimDarkPaint.color = 0xFFB5862B.toInt() }
+            WheelStyle.OFFROAD.ordinal -> { rimPaint.color = 0xFF6E6257.toInt(); rimDarkPaint.color = 0xFF3F3832.toInt() }
+            WheelStyle.NEON.ordinal -> { rimPaint.color = 0xFF57D4FF.toInt(); rimDarkPaint.color = 0xFF1F8FB8.toInt() }
+            else -> { rimPaint.color = 0xFFE9DFC8.toInt(); rimDarkPaint.color = 0xFF8E8676.toInt() }
+        }
 
         canvas.drawCircle(0f, 0f, Car.WHEEL_RADIUS, tireShaderPaint)
         if (d > 0.55f) {
@@ -1248,8 +1595,13 @@ class CarArtist {
         rect.set(-0.060f, -0.425f, 0.145f, -0.205f)
         canvas.drawRoundRect(rect, 0.040f, 0.040f, fill)
 
-        // Driver torso.
-        fill.color = 0xFF2E3A46.toInt()
+        // Driver torso (outfit cosmetic).
+        fill.color = when (activeDriver.outfit) {
+            OutfitStyle.MECHANIC.ordinal -> 0xFF3A4A57.toInt()
+            OutfitStyle.DESERT.ordinal -> 0xFF9C7A4A.toInt()
+            OutfitStyle.RACER.ordinal -> 0xFFB3312C.toInt()
+            else -> 0xFF2E3A46.toInt()
+        }
         rect.set(0.070f, -0.330f, 0.255f, -0.205f)
         canvas.drawRoundRect(rect, 0.045f, 0.045f, fill)
         stroke.style = Paint.Style.STROKE
@@ -1454,7 +1806,7 @@ class CarArtist {
         width: Float,
         detail: Float = 1f
     ) {
-        prepare(profile)
+        prepare(profile, CarCosmetics(), DriverCosmetics())
         val scale = width / 2.24f
         val d = detail.coerceIn(0.4f, 1.4f)
         canvas.save()

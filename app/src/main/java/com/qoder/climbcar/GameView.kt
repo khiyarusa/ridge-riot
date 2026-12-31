@@ -22,7 +22,15 @@ import com.qoder.climbcar.i18n.Loc
 import com.qoder.climbcar.game.AchievementState
 import com.qoder.climbcar.game.Achievements
 import com.qoder.climbcar.game.Biome
+import com.qoder.climbcar.game.CarCosmetics
 import com.qoder.climbcar.game.CarProfile
+import com.qoder.climbcar.game.Cosmetics
+import com.qoder.climbcar.game.DecalStyle
+import com.qoder.climbcar.game.DriverCosmetics
+import com.qoder.climbcar.game.HelmetStyle
+import com.qoder.climbcar.game.OutfitStyle
+import com.qoder.climbcar.game.RoofCargoStyle
+import com.qoder.climbcar.game.WheelStyle
 import com.qoder.climbcar.game.Controls
 import com.qoder.climbcar.game.Daily
 import com.qoder.climbcar.game.DailySnapshot
@@ -444,7 +452,9 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                         val fresh = GameWorld(
                             Terrain(seed = 2024 + selectedBiome.seedOffset, biome = selectedBiome),
                             selectedCar,
-                            store.tuningFor(selectedCar.id)
+                            store.tuningFor(selectedCar.id),
+                            store.cosmeticsFor(selectedCar.id),
+                            store.driverCosmetics
                         )
                         fresh.particleScale = quality.particleScale
                         fresh.trackLimit = quality.trackLimit
@@ -642,7 +652,9 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             message = messageText,
             messageLife = life,
             english = Loc.english,
-            tuning = store.tuningFor(selectedCar.id)
+            tuning = store.tuningFor(selectedCar.id),
+            cosmetics = store.cosmeticsFor(selectedCar.id),
+            driverCosmetics = store.driverCosmetics
         )
     }
 
@@ -670,7 +682,13 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
 
     private fun startGame() {
         val terrain = Terrain(seed = 2024 + selectedBiome.seedOffset, biome = selectedBiome)
-        val newWorld = GameWorld(terrain, selectedCar, store.tuningFor(selectedCar.id))
+        val newWorld = GameWorld(
+            terrain,
+            selectedCar,
+            store.tuningFor(selectedCar.id),
+            store.cosmeticsFor(selectedCar.id),
+            store.driverCosmetics
+        )
         newWorld.setBest(store.bestDistance)
         newWorld.listener = listener
         newWorld.particleScale = quality.particleScale
@@ -1166,6 +1184,42 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                             haptics.tick(8L, 55)
                         }
                     }
+                }
+            }
+
+            MenuTab.CUSTOMIZE -> {
+                val cosmeticIndex = layout.cosmeticIndexAt(x, y)
+                if (cosmeticIndex >= 0) {
+                    val car = store.cosmeticsFor(selectedCar.id)
+                    val driver = store.driverCosmetics
+                    val ok = if (cosmeticIndex < 6) {
+                        val next = when (cosmeticIndex) {
+                            0 -> (car.paint + 1) % Cosmetics.PAINT_COLOURS.size
+                            1 -> (car.roof + 1) % Cosmetics.ROOF_COLOURS.size
+                            2 -> (car.accent + 1) % Cosmetics.ACCENT_COLOURS.size
+                            3 -> (car.decal + 1) % DecalStyle.values().size
+                            4 -> (car.wheel + 1) % WheelStyle.values().size
+                            else -> (car.cargo + 1) % RoofCargoStyle.values().size
+                        }
+                        store.purchaseCosmetic(selectedCar.id, cosmeticIndex, next)
+                    } else {
+                        val slot = cosmeticIndex - 6
+                        val next = when (slot) {
+                            0 -> (driver.helmet + 1) % HelmetStyle.values().size
+                            else -> (driver.outfit + 1) % OutfitStyle.values().size
+                        }
+                        store.purchaseDriverCosmetic(slot, next)
+                    }
+                    if (ok) {
+                        coins = store.coins
+                        attractDirty = true
+                        sound.playPurchase()
+                        haptics.tick(12L, 80)
+                    } else {
+                        sound.playClick()
+                        showMessage(Loc.pick("۱۸ سکه کم داری، برو چند تا جمع کن", "18 coins short. Go collect some more."))
+                    }
+                    return
                 }
             }
 

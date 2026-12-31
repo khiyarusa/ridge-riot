@@ -72,7 +72,9 @@ interface GameListener {
 class GameWorld(
     val terrain: Terrain = Terrain(),
     val profile: CarProfile = CarProfile.CORAL,
-    val tuning: Tuning = Tuning()
+    val tuning: Tuning = Tuning(),
+    val cosmetics: CarCosmetics = CarCosmetics(),
+    val driverCosmetics: DriverCosmetics = DriverCosmetics()
 ) {
 
     companion object {
@@ -95,7 +97,9 @@ class GameWorld(
         profile.engineScale * tuning.engineScale,
         profile.gripScale * tuning.gripScale,
         profile,
-        profile.suspensionScale * tuning.suspensionScale
+        profile.suspensionScale * tuning.suspensionScale,
+        tuning.gearboxScale,
+        tuning.aeroScale
     )
         private set
     @Volatile

@@ -9,7 +9,9 @@ import android.graphics.Shader
 import com.qoder.climbcar.game.Achievements
 import com.qoder.climbcar.game.Biome
 import com.qoder.climbcar.game.Car
+import com.qoder.climbcar.game.CarCosmetics
 import com.qoder.climbcar.game.CarProfile
+import com.qoder.climbcar.game.DriverCosmetics
 import com.qoder.climbcar.game.CrashCause
 import com.qoder.climbcar.game.Daily
 import com.qoder.climbcar.game.DailySnapshot
@@ -98,7 +100,9 @@ class ScreenshotSmokeTest {
             message = null,
             messageLife = 0f,
             english = english,
-            tuning = Tuning(engine = 2, tires = 2, suspension = 1, fuel = 2)
+            tuning = Tuning(engine = 2, gearbox = 2, tires = 2, suspension = 1, aero = 1, fuel = 2),
+            cosmetics = CarCosmetics(paint = 0, roof = 2, accent = 1, decal = 1, wheel = 2, cargo = 3),
+            driverCosmetics = DriverCosmetics(helmet = 2, outfit = 1, title = 0)
         )
     }
 
@@ -377,7 +381,8 @@ class ScreenshotSmokeTest {
             MenuTab.PROFILE to "profile",
             MenuTab.SETTINGS to "settings",
             MenuTab.ACHIEVEMENTS to "badges",
-            MenuTab.GUIDE to "guide"
+            MenuTab.GUIDE to "guide",
+            MenuTab.CUSTOMIZE to "customize"
         )
         for (locale in listOf("fa", "en")) {
             val english = locale == "en"

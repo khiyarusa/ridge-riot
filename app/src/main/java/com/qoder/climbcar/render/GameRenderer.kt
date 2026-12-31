@@ -167,7 +167,9 @@ class GameRenderer {
             braking = false,
             detail = quality.detailScale,
             time = time,
-            tuning = world.tuning
+            tuning = world.tuning,
+            cosmetics = world.cosmetics,
+            driver = world.driverCosmetics
         )
         drawPopups(canvas, world)
         canvas.restore()
@@ -240,7 +242,9 @@ class GameRenderer {
             braking = brake > 0.02f,
             detail = quality.detailScale,
             time = time,
-            tuning = world.tuning
+            tuning = world.tuning,
+            cosmetics = world.cosmetics,
+            driver = world.driverCosmetics
         )
         drawPopups(canvas, world)
 

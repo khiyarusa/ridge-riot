@@ -32,7 +32,9 @@ class Car(
     val engineScale: Float = 1f,
     val gripScale: Float = 1f,
     val profile: CarProfile = CarProfile.CORAL,
-    val suspensionScale: Float = profile.suspensionScale
+    val suspensionScale: Float = profile.suspensionScale,
+    val gearboxScale: Float = 1f,
+    val aeroScale: Float = 1f
 ) {
 
     companion object {
@@ -270,7 +272,7 @@ class Car(
             terrain.seed,
             terrain.biome.ordinal,
             terrain.biome.grip,
-            engineScale,
+            engineScale * gearboxScale,
             gripScale,
             suspensionScale,
             profile.mass,
@@ -278,7 +280,7 @@ class Car(
             profile.frontAxle,
             profile.rearAxle,
             profile.frontDriveShare,
-            profile.dragScale,
+            profile.dragScale / aeroScale.coerceAtLeast(0.5f),
             profile.tireType.ordinal,
             dt,
             gas,
@@ -356,11 +358,11 @@ class Car(
         if (!shifting && !isAirborne) {
             if (rpm > DriveMath.UPSHIFT_RPM && gear < DriveMath.GEAR_RATIOS.lastIndex) {
                 gear += 1
-                shiftTimer = SHIFT_CUT
+                shiftTimer = SHIFT_CUT / gearboxScale.coerceAtLeast(0.5f)
                 rpm *= 0.72f
             } else if (rpm < DriveMath.DOWNSHIFT_RPM && gear > 0) {
                 gear -= 1
-                shiftTimer = SHIFT_CUT * 0.55f
+                shiftTimer = SHIFT_CUT * 0.55f / gearboxScale.coerceAtLeast(0.5f)
                 rpm *= 1.22f
             }
         }
@@ -371,7 +373,7 @@ class Car(
         // Brake pedal overrides the engine, like a real driver left-foot braking.
         val engineTorque = if (!shifting) {
             Controls.torqueFor(
-                ENGINE_TORQUE * engineScale * gearFactor * torqueFactor *
+                ENGINE_TORQUE * engineScale * gearboxScale * gearFactor * torqueFactor *
                     (1f - brake * 0.85f),
                 throttle
             )
@@ -594,7 +596,7 @@ class Car(
         // ---- aerodynamic drag ---------------------------------------------
         val currentSpeed = speed
         if (currentSpeed > 0.05f) {
-            val dragForce = DRAG * profile.dragScale * currentSpeed * currentSpeed
+            val dragForce = DRAG * profile.dragScale / aeroScale.coerceAtLeast(0.5f) * currentSpeed * currentSpeed
             forceX -= (vx / currentSpeed) * dragForce
             forceY -= (vy / currentSpeed) * dragForce
         }

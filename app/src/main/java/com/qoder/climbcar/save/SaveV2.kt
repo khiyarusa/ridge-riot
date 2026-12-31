@@ -1,5 +1,8 @@
 package com.qoder.climbcar.save
 
+import com.qoder.climbcar.game.CarCosmetics
+import com.qoder.climbcar.game.Cosmetics
+import com.qoder.climbcar.game.DriverCosmetics
 import java.io.File
 import java.io.FileOutputStream
 
@@ -30,8 +33,11 @@ data class SaveData(
     var dailyBest: Float = 0f,
     var dailyClaimed: Boolean = false,
     var locale: String = "fa",
-    /** carId:partId -> level (0..4); absent keys are level 0 (backward compatible). */
-    var upgrades: MutableMap<String, Int> = mutableMapOf()
+    /** carId:partId -> level (0..10); absent keys are level 0 (backward compatible). */
+    var upgrades: MutableMap<String, Int> = mutableMapOf(),
+    /** carId -> cosmetic selection; absent keys are factory defaults. */
+    var cosmetics: MutableMap<String, CarCosmetics> = mutableMapOf(),
+    var driverCosmetics: DriverCosmetics = DriverCosmetics()
 )
 
 /**
@@ -73,6 +79,14 @@ object SaveCodec {
             .filter { it.value > 0 }
             .sortedBy { it.key }
             .joinToString(",") { "${it.key}:${it.value}" }
+        entries["car_cosmetics"] = data.cosmetics.entries
+            .sortedBy { it.key }
+            .joinToString(";") { (id, c) ->
+                val n = Cosmetics.normalized(c)
+                "$id:${n.paint},${n.roof},${n.accent},${n.decal},${n.wheel},${n.cargo}"
+            }
+        val dc = Cosmetics.normalized(data.driverCosmetics)
+        entries["driver_cosmetics"] = "${dc.helmet},${dc.outfit},${dc.title}"
         val body = buildString {
             append(MAGIC).append('\n')
             for ((k, v) in entries) {
@@ -130,9 +144,20 @@ object SaveCodec {
                     val at = entry.lastIndexOf(':')
                     if (at <= 0) return@mapNotNull null
                     val key = entry.substring(0, at)
-                    val level = entry.substring(at + 1).toIntOrNull()?.coerceIn(0, 4) ?: return@mapNotNull null
+                    val level = entry.substring(at + 1).toIntOrNull()?.coerceIn(0, 10) ?: return@mapNotNull null
                     if (level <= 0) null else key to level
-                }.toMap().toMutableMap()
+                }.toMap().toMutableMap(),
+                cosmetics = map["car_cosmetics"]?.split(';')?.mapNotNull { entry ->
+                    val at = entry.lastIndexOf(':')
+                    if (at <= 0) return@mapNotNull null
+                    val id = entry.substring(0, at)
+                    val nums = entry.substring(at + 1).split(',').mapNotNull { it.trim().toIntOrNull() }
+                    if (nums.size < 6) return@mapNotNull null
+                    id to Cosmetics.normalized(CarCosmetics(nums[0], nums[1], nums[2], nums[3], nums[4], nums[5]))
+                }?.toMap()?.toMutableMap() ?: mutableMapOf(),
+                driverCosmetics = map["driver_cosmetics"]?.split(',')?.mapNotNull { it.trim().toIntOrNull() }
+                    ?.let { if (it.size >= 3) Cosmetics.normalized(DriverCosmetics(it[0], it[1], it[2])) else DriverCosmetics() }
+                    ?: DriverCosmetics()
             )
         } catch (_: Exception) {
             null

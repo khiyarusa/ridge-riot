@@ -105,7 +105,8 @@ class Stage02RenderTest {
     fun layoutsStayInsideScreenAndNeverOverlapPedalsWithButtons() {
         for ((w, h) in listOf(1280f to 720f, 1920f to 1200f, 800f to 480f)) {
             val menu = UiLayout.menu(w, h)
-            val rects = menu.tabs + menu.biomeCards + menu.garageCards + menu.qualityChips +
+            val rects = menu.tabs + menu.biomeCards + menu.garageCards + menu.garageUpgrades +
+                menu.cosmeticButtons + menu.qualityChips +
                 menu.sensitivityChips + listOf(
                     menu.start, menu.sound, menu.coinPill, menu.bestPill, menu.editName,
                     menu.soundToggle, menu.hapticsToggle, menu.languageToggle,
@@ -149,8 +150,10 @@ class Stage02RenderTest {
             assertTrue("speed/fuel overlaps distance", !android.graphics.RectF.intersects(game.speedFuel, game.distance))
             assertTrue("pause overlaps speed/fuel", !android.graphics.RectF.intersects(game.pause, game.speedFuel))
             assertTrue("pedal safe margin missing", game.brakeTrack.left >= h * 0.02f && game.gasTrack.right <= w - h * 0.02f)
-            assertEquals(6, menu.tabs.size)
-            assertEquals(5, menu.garageCards.size)
+            assertEquals(7, menu.tabs.size)
+            assertEquals(12, menu.garageCards.size)
+            assertEquals(6, menu.garageUpgrades.size)
+            assertEquals(8, menu.cosmeticButtons.size)
         }
     }
 
