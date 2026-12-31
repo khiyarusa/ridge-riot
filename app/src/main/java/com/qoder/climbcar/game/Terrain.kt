@@ -16,7 +16,8 @@ class Terrain(
     val seed: Int = 2024,
     val biome: Biome = Biome.MEADOW,
     dayPhaseOverride: DayPhase? = null,
-    weatherOverride: Weather? = null
+    weatherOverride: Weather? = null,
+    val customTrack: CustomTrack? = null
 ) {
     val environment: BiomeEnvironment = WeatherSystem.environmentFor(seed, biome, dayPhaseOverride, weatherOverride)
     val dayPhase: DayPhase get() = environment.dayPhase
@@ -51,7 +52,12 @@ class Terrain(
         val bumps: Int = 0
     )
 
-    private val features: List<Feature> = when (biome) {
+    private val features: List<Feature> = if (customTrack != null) {
+        customTrack.points.drop(1).mapIndexed { i, p ->
+            val prev = customTrack.points[i]
+            Feature(prev.x, p.x, p.height - prev.height, KIND_HILL)
+        }
+    } else when (biome) {
         Biome.MEADOW -> listOf(
             Feature(46f, 62f, 0.55f, KIND_BRIDGE),
             Feature(95f, 114f, 2.4f, KIND_RAMP),
@@ -224,7 +230,11 @@ class Terrain(
     }
 
     /** Coins laid out along the course, including little arcs over every ramp. */
-    val coinSpots: List<CoinSpot> = buildCoinSpots().sortedBy { it.x }
+    val coinSpots: List<CoinSpot> = if (customTrack != null) {
+        customTrack.coins.sorted().map { c -> CoinSpot(c, surfaceY(c) - 1.05f) }
+    } else {
+        buildCoinSpots().sortedBy { it.x }
+    }
 
     /** Breakable crates placed deterministically beside every course feature mix. */
     val destructibles: List<Destructible> = buildDestructibles()
@@ -266,6 +276,13 @@ class Terrain(
     }
 
     private fun buildDestructibles(): List<Destructible> {
+        if (customTrack != null) {
+            val end = customTrack.points.last().x
+            return (1..5).map { i ->
+                val x = customTrack.points.first().x + (end - customTrack.points.first().x) * i / 6f
+                Destructible(x, surfaceY(x) - 0.42f)
+            }
+        }
         val xs = when (biome) {
             Biome.MEADOW -> floatArrayOf(76f, 128f, 214f, 292f, 348f, 404f, 574f)
             Biome.DESERT -> floatArrayOf(74f, 126f, 222f, 322f, 388f, 566f, 636f)
@@ -289,6 +306,7 @@ class Terrain(
     fun normalAt(x: Float): Vec2 = Vec2(slopeAt(x), -1f).normalized()
 
     fun elevationAt(x: Float): Float {
+        if (customTrack != null) return customTrack.elevationAt(x)
         // Blend in the procedural hills after the flat start area.
         val blend = smoothStep(8f, 30f, x)
         var elevation = blend * noiseScale * (

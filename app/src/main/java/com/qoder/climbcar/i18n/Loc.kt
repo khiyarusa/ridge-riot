@@ -182,6 +182,15 @@ object Loc {
         "موسیقی و محیط" to "Music & ambience",
         "تم هر محیط و صدای پس‌زمینه" to "Per-biome theme and background ambience",
 
+        "ادیتور" to "Editor",
+        "ادیتور مسیر" to "Track editor",
+        "افزودن قطعه" to "Add segment",
+        "بالا بردن" to "Raise",
+        "پایین آوردن" to "Lower",
+        "تست رانندگی" to "Test drive",
+        "ذخیره / اشتراک" to "Save / share",
+        "مسیر ذخیره و کد اشتراکش کپی شد" to "Track saved and share code copied",
+
         // Achievements
         "اولین گاز" to "First Throttle",
         "۵۰ متر اول رو بزن." to "Clear the first 50 m.",

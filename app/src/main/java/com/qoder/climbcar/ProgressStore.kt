@@ -13,10 +13,12 @@ import com.qoder.climbcar.game.GameMode
 import com.qoder.climbcar.game.GhostCodec
 import com.qoder.climbcar.game.GhostRun
 import com.qoder.climbcar.game.Weekly
+import com.qoder.climbcar.game.CustomTrack
 import com.qoder.climbcar.game.Daily
 import com.qoder.climbcar.game.DailyChallenge
 import com.qoder.climbcar.game.DailySnapshot
 import com.qoder.climbcar.game.PlayerStats
+import com.qoder.climbcar.game.TrackCodec
 import com.qoder.climbcar.game.Tuning
 import com.qoder.climbcar.game.UpgradePart
 import com.qoder.climbcar.save.SaveData
@@ -184,6 +186,18 @@ class ProgressStore(context: Context) {
     }
 
     fun ledger(): List<String> = data.ledger.toList()
+
+    fun customTracks(): List<CustomTrack> = data.customTracks.mapNotNull { TrackCodec.decode(it) }
+
+    /** Persists an edited track (last 5 kept) and returns its share code. */
+    fun saveCustomTrack(track: CustomTrack): String {
+        val code = TrackCodec.encode(track)
+        data.customTracks.remove(code)
+        data.customTracks.add(code)
+        while (data.customTracks.size > 5) data.customTracks.removeAt(0)
+        persist()
+        return code
+    }
 
     var selectedMode: GameMode
         get() = GameMode.byId(data.selectedMode)

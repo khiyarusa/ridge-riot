@@ -319,7 +319,7 @@ class Car(
 
     fun update(dt: Float, gasInput: Float, brakeInput: Float) {
         if (dt <= 0f) return
-        if (NativeCore.ensureLoaded()) {
+        if (NativeCore.ensureLoaded() && terrain.customTrack == null) {
             updateNative(dt, gasInput.coerceIn(0f, 1f), brakeInput.coerceIn(0f, 1f))
             return
         }

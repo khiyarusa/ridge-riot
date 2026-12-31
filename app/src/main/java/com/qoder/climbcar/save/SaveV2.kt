@@ -62,7 +62,9 @@ data class SaveData(
     var reducedMotion: Boolean = false,
     var leftHanded: Boolean = false,
     var largePedals: Boolean = false,
-    var textScale: Int = 100
+    var textScale: Int = 100,
+    /** Up to 5 user-authored tracks encoded with TrackCodec. */
+    var customTracks: MutableList<String> = mutableListOf()
 )
 
 /**
@@ -133,6 +135,7 @@ object SaveCodec {
         entries["left_handed"] = data.leftHanded.toString()
         entries["large_pedals"] = data.largePedals.toString()
         entries["text_scale"] = data.textScale.coerceIn(80, 140).toString()
+        entries["custom_tracks"] = data.customTracks.takeLast(5).joinToString(";")
         val body = buildString {
             append(MAGIC).append('\n')
             for ((k, v) in entries) {
@@ -236,7 +239,9 @@ object SaveCodec {
                 reducedMotion = map["reduced_motion"]?.toBooleanStrictOrNull() ?: false,
                 leftHanded = map["left_handed"]?.toBooleanStrictOrNull() ?: false,
                 largePedals = map["large_pedals"]?.toBooleanStrictOrNull() ?: false,
-                textScale = (map["text_scale"]?.toInt() ?: 100).coerceIn(80, 140)
+                textScale = (map["text_scale"]?.toInt() ?: 100).coerceIn(80, 140),
+                customTracks = (map["custom_tracks"] ?: "").split(';')
+                    .filter { it.isNotBlank() }.takeLast(5).toMutableList()
             )
         } catch (_: Exception) {
             null

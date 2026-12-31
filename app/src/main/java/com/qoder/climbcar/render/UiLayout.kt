@@ -26,7 +26,8 @@ class MenuLayout(
     val homeProfile: RectF,
     val homeDaily: RectF,
     val modePill: RectF,
-    val a11yChips: List<RectF>
+    val a11yChips: List<RectF>,
+    val editorButtons: List<RectF>
 ) {
     fun tabIndexAt(x: Float, y: Float): Int {
         for (i in tabs.indices) if (tabs[i].contains(x, y)) return i
@@ -55,6 +56,11 @@ class MenuLayout(
 
     fun a11yIndexAt(x: Float, y: Float): Int {
         for (i in a11yChips.indices) if (a11yChips[i].contains(x, y)) return i
+        return -1
+    }
+
+    fun editorIndexAt(x: Float, y: Float): Int {
+        for (i in editorButtons.indices) if (editorButtons[i].contains(x, y)) return i
         return -1
     }
 
@@ -92,7 +98,7 @@ class GameLayout(
  */
 object UiLayout {
 
-    private const val TAB_COUNT = 7
+    private const val TAB_COUNT = 8
 
     fun menu(width: Float, height: Float): MenuLayout {
         val margin = height * 0.026f
@@ -277,6 +283,20 @@ object UiLayout {
         val guidePrev = RectF(contentRight - navW, navTop, contentRight, navTop + navH)
         val guideNext = RectF(contentLeft, navTop, contentLeft + navW, navTop + navH)
 
+        // Editor: 3x2 control buttons under the track preview.
+        val editorGap = height * 0.012f
+        val editorTop = height * 0.585f
+        val editorH = height * 0.064f
+        val editorW = (width - margin * 2f - editorGap * 2f) / 3f
+        val editorButtons = ArrayList<RectF>(6)
+        for (i in 0 until 6) {
+            val col = i % 3
+            val row = i / 3
+            val left = margin + col * (editorW + editorGap)
+            val top = editorTop + row * (editorH + editorGap)
+            editorButtons.add(RectF(left, top, left + editorW, top + editorH))
+        }
+
         // Home: mode selector sits just under the 2×4 biome grid.
         val modePill = RectF(margin, height * 0.272f, margin + height * 0.300f, height * 0.272f + height * 0.060f)
 
@@ -313,7 +333,8 @@ object UiLayout {
             homeProfile = homeProfile,
             homeDaily = homeDaily,
             modePill = modePill,
-            a11yChips = a11yChips
+            a11yChips = a11yChips,
+            editorButtons = editorButtons
         )
     }
 

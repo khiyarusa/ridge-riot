@@ -13,7 +13,9 @@ import com.qoder.climbcar.game.CarCosmetics
 import com.qoder.climbcar.game.CarProfile
 import com.qoder.climbcar.game.DriverCosmetics
 import com.qoder.climbcar.game.CrashCause
+import com.qoder.climbcar.game.CustomTrack
 import com.qoder.climbcar.game.DayPhase
+import com.qoder.climbcar.game.TrackCodec
 import com.qoder.climbcar.game.Daily
 import com.qoder.climbcar.game.DailySnapshot
 import com.qoder.climbcar.game.AccessibilityOptions
@@ -386,7 +388,8 @@ class ScreenshotSmokeTest {
             MenuTab.SETTINGS to "settings",
             MenuTab.ACHIEVEMENTS to "badges",
             MenuTab.GUIDE to "guide",
-            MenuTab.CUSTOMIZE to "customize"
+            MenuTab.CUSTOMIZE to "customize",
+            MenuTab.EDITOR to "editor"
         )
         for (locale in listOf("fa", "en")) {
             val english = locale == "en"
@@ -397,6 +400,30 @@ class ScreenshotSmokeTest {
                     MenuRenderer().draw(canvas, data, w.toFloat(), h.toFloat(), 3.4f, live)
                 }.let { Shot("$locale-$name-${w}x$h", it.bitmap) }, outDir)
             }
+        }
+    }
+
+    @Test
+    fun rendersStage10TrackEditorAndTestDriveFaEn() {
+        val outDir = File(System.getProperty("ridge.screenshot.dir") ?: "build/screenshots")
+        val w = 1280
+        val h = 720
+        val track = CustomTrack.defaultTrack(Biome.CANYON).addPoint()
+        for (locale in listOf("fa", "en")) {
+            val english = locale == "en"
+            val base = menuData(MenuTab.EDITOR, english)
+            val data = base.copy(editorTrack = track, editorCode = TrackCodec.encode(track))
+            val live = attractWorld(data, 2.8f)
+            save(render(locale, w, h) { canvas ->
+                MenuRenderer().draw(canvas, data, w.toFloat(), h.toFloat(), 3.4f, live)
+            }.let { Shot("$locale-editor-${w}x$h", it.bitmap) }, outDir)
+
+            val terrain = Terrain(seed = track.seed, biome = track.biome, customTrack = track)
+            val world = GameWorld(terrain, CarProfile.JEEP)
+            world.startRun()
+            drive(world, 2.4f, 0.68f)
+            save(render(locale, w, h) { drawRun(it, world, w, h, 0.68f) }
+                .let { Shot("$locale-editor-testdrive-${w}x$h", it.bitmap) }, outDir)
         }
     }
 

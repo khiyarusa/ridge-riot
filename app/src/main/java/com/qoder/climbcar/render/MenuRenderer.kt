@@ -9,6 +9,8 @@ import android.graphics.RadialGradient
 import android.graphics.RectF
 import android.graphics.Shader
 import com.qoder.climbcar.game.AccessibilityOptions
+import com.qoder.climbcar.game.CustomTrack
+import com.qoder.climbcar.game.TrackCodec
 import com.qoder.climbcar.game.AchievementState
 import com.qoder.climbcar.i18n.Loc
 import com.qoder.climbcar.game.Biome
@@ -46,7 +48,8 @@ enum class MenuTab(val label: String) {
     ACHIEVEMENTS("نشان‌ها"),
     SETTINGS("تنظیمات"),
     GUIDE("راهنما"),
-    CUSTOMIZE("تزیین")
+    CUSTOMIZE("تزیین"),
+    EDITOR("ادیتور")
 }
 
 data class MenuData(
@@ -82,7 +85,9 @@ data class MenuData(
     val gems: Int = 0,
     val achievementPage: Int = 0,
     val musicEnabled: Boolean = true,
-    val accessibility: AccessibilityOptions = AccessibilityOptions()
+    val accessibility: AccessibilityOptions = AccessibilityOptions(),
+    val editorTrack: CustomTrack? = null,
+    val editorCode: String? = null
 )
 
 /**
@@ -268,6 +273,7 @@ class MenuRenderer {
             MenuTab.SETTINGS -> drawSettings(canvas, data, layout, width, height)
             MenuTab.GUIDE -> drawGuide(canvas, data, layout, width, height, time)
             MenuTab.CUSTOMIZE -> drawCustomize(canvas, data, layout, width, height, time)
+            MenuTab.EDITOR -> drawEditor(canvas, data, layout, width, height, time)
         }
 
         if (layer >= 0) canvas.restoreToCount(layer)
@@ -549,6 +555,20 @@ class MenuRenderer {
                     val a = i * (Math.PI * 2.0 / 3.0).toFloat()
                     canvas.drawCircle(cx + cos(a) * s * 0.55f, cy + sin(a) * s * 0.55f, s * 0.16f, fill)
                 }
+            }
+
+            MenuTab.EDITOR -> {
+                stroke.style = Paint.Style.STROKE
+                stroke.strokeWidth = max(1.8f, height * 0.0032f)
+                stroke.color = color
+                tempPath.reset()
+                tempPath.moveTo(cx - s * 0.85f, cy + s * 0.55f)
+                tempPath.lineTo(cx - s * 0.25f, cy - s * 0.35f)
+                tempPath.lineTo(cx + s * 0.20f, cy + s * 0.10f)
+                tempPath.lineTo(cx + s * 0.85f, cy - s * 0.55f)
+                canvas.drawPath(tempPath, stroke)
+                canvas.drawCircle(cx - s * 0.25f, cy - s * 0.35f, s * 0.17f, fill)
+                canvas.drawCircle(cx + s * 0.85f, cy - s * 0.55f, s * 0.17f, fill)
             }
         }
     }
@@ -1648,6 +1668,133 @@ class MenuRenderer {
         UpgradePart.AERO -> 0xFFB388FF.toInt()
         UpgradePart.FUEL -> MINT
     }
+
+    // ----------------------------------------------------------------- editor
+
+    private fun drawEditor(
+        canvas: Canvas,
+        data: MenuData,
+        layout: MenuLayout,
+        width: Float,
+        height: Float,
+        time: Float
+    ) {
+        val margin = height * 0.026f
+        val track = data.editorTrack ?: CustomTrack.defaultTrack(data.biome)
+        val preview = RectF(margin, height * 0.135f, width - margin, height * 0.565f)
+        drawGlass(canvas, preview, height * 0.022f, 0xFF9BE7FF.toInt(), height)
+        val biome = track.biome
+        fill.shader = LinearGradient(
+            0f, preview.top, 0f, preview.bottom,
+            intArrayOf(biome.skyTop, biome.skyMid, biome.skyLow),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        canvas.save()
+        clipRect.set(preview)
+        tempPath.reset()
+        tempPath.addRoundRect(preview, height * 0.022f, height * 0.022f, Path.Direction.CW)
+        canvas.clipPath(tempPath)
+        canvas.drawRect(preview, fill)
+        fill.shader = null
+        // Distant ridge silhouette.
+        tempPath.reset()
+        tempPath.moveTo(preview.left, preview.bottom)
+        for (i in 0..12) {
+            val fx = preview.left + preview.width() * i / 12f
+            val fy = preview.top + preview.height() * (0.42f + 0.10f * sin(i * 1.7f + time * 0.2f))
+            tempPath.lineTo(fx, fy)
+        }
+        tempPath.lineTo(preview.right, preview.bottom)
+        tempPath.close()
+        fill.color = biome.ridgeFar
+        canvas.drawPath(tempPath, fill)
+        // Track elevation profile + coins.
+        val maxX = track.points.lastOrNull()?.x ?: 100f
+        val minH = minOf(-6f, track.points.minOfOrNull { it.height } ?: 0f)
+        val maxH = maxOf(6f, track.points.maxOfOrNull { it.height } ?: 0f)
+        fun sx(x: Float) = preview.left + preview.width() * ((x - track.points.first().x) / (maxX - track.points.first().x).coerceAtLeast(1f)).coerceIn(0f, 1f)
+        fun sy(h: Float) = preview.bottom - preview.height() * 0.12f - preview.height() * 0.70f * ((h - minH) / (maxH - minH).coerceAtLeast(1f))
+        tempPath.reset()
+        track.points.forEachIndexed { i, p ->
+            val x = sx(p.x)
+            val y = sy(p.height)
+            if (i == 0) tempPath.moveTo(x, y) else tempPath.lineTo(x, y)
+        }
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeCap = Paint.Cap.ROUND
+        stroke.strokeJoin = Paint.Join.ROUND
+        stroke.strokeWidth = max(4f, height * 0.010f)
+        stroke.color = biome.grassDark
+        canvas.drawPath(tempPath, stroke)
+        stroke.strokeWidth = max(2f, height * 0.005f)
+        stroke.color = biome.grassLight
+        canvas.drawPath(tempPath, stroke)
+        for (p in track.points) {
+            fill.color = 0x44FFC857
+            canvas.drawCircle(sx(p.x), sy(p.height), height * 0.016f, fill)
+            fill.color = GOLD
+            canvas.drawCircle(sx(p.x), sy(p.height), height * 0.009f, fill)
+        }
+        for (c in track.coins) {
+            val cy = sy(track.elevationAt(c)) - height * 0.035f
+            fill.color = 0x55FFD54F
+            canvas.drawCircle(sx(c), cy, height * 0.013f, fill)
+            fill.color = 0xFFFFD54F.toInt()
+            canvas.drawCircle(sx(c), cy, height * 0.007f, fill)
+        }
+        canvas.restore()
+        // Preview header.
+        textBold.textAlign = Paint.Align.RIGHT
+        textBold.textSize = height * 0.032f
+        textBold.color = CREAM
+        canvas.drawText(
+            Fa.text(Loc.pick("ادیتور مسیر", "Track editor")),
+            preview.right - height * 0.022f,
+            preview.top + height * 0.045f,
+            textBold
+        )
+        text.textAlign = Paint.Align.RIGHT
+        text.textSize = height * 0.020f
+        text.color = 0xCCCFE4F1.toInt()
+        val info = Loc.pick(
+            "${Fa.number(track.points.size)} نقطه • طول ${Fa.number(track.length.toInt())} متر • ${Loc.translate(biome.label)}",
+            "${Fa.number(track.points.size)} points • ${Fa.number(track.length.toInt())} m • ${Loc.translate(biome.label)}"
+        )
+        canvas.drawText(Fa.text(info), preview.right - height * 0.022f, preview.top + height * 0.075f, text)
+        val code = data.editorCode ?: TrackCodec.encode(track)
+        text.textAlign = Paint.Align.LEFT
+        text.textSize = height * 0.017f
+        text.color = 0x88CFE4F1.toInt()
+        canvas.drawText(code.take(52), preview.left + height * 0.022f, preview.bottom - height * 0.018f, text)
+
+        val labels = arrayOf(
+            "افزودن قطعه",
+            "بالا بردن",
+            "پایین آوردن",
+            "محیط: " + Loc.translate(biome.label),
+            "تست رانندگی",
+            "ذخیره / اشتراک"
+        )
+        layout.editorButtons.forEachIndexed { i, r ->
+            val accent = when (i) {
+                0 -> MINT
+                1 -> 0xFF9BE7FF.toInt()
+                2 -> CORAL
+                3 -> GOLD
+                4 -> 0xFF7CFFB2.toInt()
+                else -> 0xFFFFD180.toInt()
+            }
+            drawGlass(canvas, r, height * 0.016f, accent, height)
+            textBold.textAlign = Paint.Align.CENTER
+            textBold.textSize = r.height() * 0.32f
+            textBold.color = CREAM
+            fitFa(textBold, labels[i], r.width() - height * 0.014f, textBold.textSize, r.height() * 0.20f)
+            canvas.drawText(Fa.text(Loc.pick(labels[i], EN_EDITOR[i])), r.centerX(), r.centerY() + r.height() * 0.12f, textBold)
+        }
+    }
+
+    private val EN_EDITOR = arrayOf("Add segment", "Raise", "Lower", "Biome", "Test drive", "Save / share")
 
     // --------------------------------------------------------------- customize
 
@@ -3020,6 +3167,7 @@ class MenuRenderer {
             MenuTab.SETTINGS -> "ذخیره شد، بریم"
             MenuTab.GUIDE -> "فهمیدم، بریم"
             MenuTab.CUSTOMIZE -> "با این تیپ بزن بریم"
+            MenuTab.EDITOR -> "تست رانندگی"
             MenuTab.HOME -> "بزن بریم"
         }
         textBlack.textAlign = Paint.Align.CENTER

@@ -32,6 +32,8 @@ import com.qoder.climbcar.game.Biome
 import com.qoder.climbcar.game.CarCosmetics
 import com.qoder.climbcar.game.CarProfile
 import com.qoder.climbcar.game.Cosmetics
+import com.qoder.climbcar.game.CustomTrack
+import com.qoder.climbcar.game.TrackCodec
 import com.qoder.climbcar.game.DecalStyle
 import com.qoder.climbcar.game.DriverCosmetics
 import com.qoder.climbcar.game.GameMode
@@ -169,6 +171,9 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     @Volatile
     private var achievementPage = 0
 
+    private var editorTrack: CustomTrack = CustomTrack.defaultTrack()
+    private var editorCode: String? = null
+
     @Volatile
     private var selectedCar = CarProfile.CORAL
 
@@ -250,6 +255,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     init {
         isFocusable = true
         isFocusableInTouchMode = true
+        editorTrack = store.customTracks().lastOrNull() ?: CustomTrack.defaultTrack(store.selectedBiome)
     }
 
     private val listener = object : GameListener {
@@ -708,7 +714,9 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             gems = store.gems,
             achievementPage = achievementPage,
             musicEnabled = musicEnabled,
-            accessibility = accessibility
+            accessibility = accessibility,
+            editorTrack = editorTrack,
+            editorCode = editorCode
         )
     }
 
@@ -743,7 +751,13 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     // ---------------------------------------------------------------- screens
 
     private fun startGame() {
-        val terrain = Terrain(seed = 2024 + selectedBiome.seedOffset, biome = selectedBiome)
+        val custom = if (menuTab == MenuTab.EDITOR && editorTrack.validate().isEmpty()) editorTrack else null
+        val playBiome = custom?.biome ?: selectedBiome
+        val terrain = if (custom != null) {
+            Terrain(seed = custom.seed, biome = playBiome, customTrack = custom)
+        } else {
+            Terrain(seed = 2024 + selectedBiome.seedOffset, biome = selectedBiome)
+        }
         val newWorld = GameWorld(
             terrain,
             selectedCar,
@@ -781,7 +795,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
 
         sound.enabled = soundEnabled
         sound.musicEnabled = musicEnabled
-        sound.setBiome(selectedBiome)
+        sound.setBiome(playBiome)
         haptics.enabled = hapticsEnabled
         sound.startEngine()
         sound.playStart()
@@ -1368,6 +1382,65 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 }
             }
 
+            MenuTab.EDITOR -> {
+                val editorIndex = layout.editorIndexAt(x, y)
+                if (editorIndex >= 0) {
+                    when (editorIndex) {
+                        0 -> {
+                            editorTrack = editorTrack.addPoint()
+                            editorCode = null
+                            sound.playTick()
+                        }
+                        1 -> {
+                            editorTrack = editorTrack.raiseLast()
+                            editorCode = null
+                            sound.playTick()
+                        }
+                        2 -> {
+                            editorTrack = editorTrack.lowerLast()
+                            editorCode = null
+                            sound.playTick()
+                        }
+                        3 -> {
+                            val biomes = Biome.values()
+                            val next = biomes[(editorTrack.biome.ordinal + 1) % biomes.size]
+                            editorTrack = editorTrack.copy(biomeId = next.id)
+                            editorCode = null
+                            sound.playClick()
+                        }
+                        4 -> {
+                            if (editorTrack.validate().isEmpty()) {
+                                sound.playClick()
+                                startGame()
+                            } else {
+                                editorTrack = CustomTrack.defaultTrack(editorTrack.biome)
+                                editorCode = null
+                                sound.playClick()
+                            }
+                        }
+                        5 -> {
+                            if (editorTrack.validate().isNotEmpty()) {
+                                editorTrack = CustomTrack.defaultTrack(editorTrack.biome)
+                            }
+                            val code = store.saveCustomTrack(editorTrack)
+                            editorCode = code
+                            try {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                cm?.setPrimaryClip(android.content.ClipData.newPlainText("Ridge Riot track", code))
+                            } catch (_: Throwable) {
+                            }
+                            sound.playUnlock()
+                            haptics.playPattern("badge")
+                            showMessage(Loc.pick(
+                                "مسیر ذخیره و کد اشتراکش کپی شد",
+                                "Track saved and share code copied"
+                            ))
+                        }
+                    }
+                    return
+                }
+            }
+
             MenuTab.CUSTOMIZE -> {
                 val cosmeticIndex = layout.cosmeticIndexAt(x, y)
                 if (cosmeticIndex >= 0) {
@@ -1679,6 +1752,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 selectedCar = CarProfile.CORAL
                 selectedMode = GameMode.ENDLESS
                 stageStars = 0
+                editorTrack = CustomTrack.defaultTrack(Biome.MEADOW)
+                editorCode = null
                 attractDirty = true
                 achievements = Achievements.states(PlayerStats(), emptySet())
                 refreshProfile()
