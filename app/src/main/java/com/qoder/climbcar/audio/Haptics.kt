@@ -45,7 +45,24 @@ class Haptics(context: Context) {
 
     fun coin() = tick(6L, 35)
 
-    fun crash() = tick(90L, 220)
+    fun crash() = playPattern("crash")
 
-    fun land(impact: Float) = tick((18f + impact * 3f).toLong().coerceAtMost(55L), 120)
+    fun land(impact: Float) = if (impact > 5f) playPattern("land_hard") else tick((18f + impact * 3f).toLong().coerceAtMost(55L), 120)
+
+    /** Multi-pulse pattern from [AudioMixer.hapticPattern]; API 26 waveform, legacy fallback. */
+    fun playPattern(event: String) {
+        if (!enabled) return
+        val device = vibrator ?: return
+        val (durations, amplitudes) = AudioMixer.hapticPattern(event)
+        try {
+            if (!device.hasVibrator()) return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                device.vibrate(VibrationEffect.createWaveform(durations, amplitudes, -1))
+            } else {
+                @Suppress("DEPRECATION")
+                device.vibrate(durations, -1)
+            }
+        } catch (ignored: Throwable) {
+        }
+    }
 }

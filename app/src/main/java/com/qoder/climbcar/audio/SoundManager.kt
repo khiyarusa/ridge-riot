@@ -7,6 +7,7 @@ import android.media.AudioManager
 import android.media.SoundPool
 import android.os.Build
 import com.qoder.climbcar.R
+import com.qoder.climbcar.game.Biome
 import com.qoder.climbcar.game.DriveMath
 import kotlin.math.abs
 import kotlin.math.min
@@ -57,6 +58,15 @@ class SoundManager(context: Context) {
     private var engineHiStream = 0
     private var windStream = 0
     private var skidStream = 0
+    private var ambientStream = 0
+    private var musicStream = 0
+    private var currentBiome: Biome = Biome.MEADOW
+    private var lastAmbientVolume = -1f
+    private var lastMusicVolume = -1f
+    private var lastAmbientRate = -1f
+    private var lastMusicRate = -1f
+    private var baseAmbientVolume = -1f
+    private var baseMusicVolume = -1f
     private var driveWanted = false
     private var hasFocus = false
     private var ducked = false
@@ -75,6 +85,20 @@ class SoundManager(context: Context) {
     private var coinCombo = 0
     private var lastCoinNanos = 0L
     private var released = false
+
+    @Volatile
+    var musicEnabled: Boolean = true
+        set(value) {
+            synchronized(this) {
+                if (field == value) return
+                field = value
+                if (!value) {
+                    stopAmbientLocked()
+                } else if (driveWanted && enabled && hasFocus) {
+                    startAmbientLocked()
+                }
+            }
+        }
 
     @Volatile
     var enabled: Boolean = true
@@ -176,6 +200,28 @@ class SoundManager(context: Context) {
         loaded[index] = true
         if (driveWanted && enabled && hasFocus) {
             startLoopsLocked()
+        }
+    }
+
+    /** Selects the per-biome ambience + music recipe (stage 08). */
+    @Synchronized
+    fun setBiome(biome: Biome) {
+        if (currentBiome == biome) return
+        currentBiome = biome
+        val soundPool = pool ?: return
+        if (ambientStream != 0) {
+            val spec = AudioMixer.ambientFor(biome)
+            soundPool.setRate(ambientStream, spec.rate)
+            soundPool.setVolume(ambientStream, spec.volume * duckFactor(), spec.volume * duckFactor())
+            lastAmbientRate = spec.rate
+            baseAmbientVolume = spec.volume
+        }
+        if (musicStream != 0) {
+            val spec = AudioMixer.musicFor(biome)
+            soundPool.setRate(musicStream, spec.rate)
+            soundPool.setVolume(musicStream, spec.volume * duckFactor(), spec.volume * duckFactor())
+            lastMusicRate = spec.rate
+            baseMusicVolume = spec.volume
         }
     }
 
@@ -311,6 +357,7 @@ class SoundManager(context: Context) {
         }
         startHighLayerLocked()
         startWindLocked()
+        startAmbientLocked()
     }
 
     private fun startHighLayerLocked() {
@@ -330,6 +377,43 @@ class SoundManager(context: Context) {
         if (windStream == 0 && loaded[WIND]) {
             windStream = soundPool.play(ids[WIND], 0.0f, 0.0f, 0, -1, 1f)
             lastWindVolume = 0f
+        }
+    }
+
+    private fun startAmbientLocked() {
+        if (!enabled || !hasFocus) return
+        val soundPool = pool ?: return
+        if (ambientStream == 0 && loaded[WIND]) {
+            val spec = AudioMixer.ambientFor(currentBiome)
+            ambientStream = soundPool.play(ids[WIND], spec.volume, spec.volume, 0, -1, spec.rate)
+            lastAmbientVolume = spec.volume
+            lastAmbientRate = spec.rate
+            baseAmbientVolume = spec.volume
+        }
+        if (musicEnabled && musicStream == 0 && loaded[ENGINE_HI]) {
+            val spec = AudioMixer.musicFor(currentBiome)
+            musicStream = soundPool.play(ids[ENGINE_HI], spec.volume, spec.volume, 0, -1, spec.rate)
+            lastMusicVolume = spec.volume
+            lastMusicRate = spec.rate
+            baseMusicVolume = spec.volume
+        }
+    }
+
+    private fun stopAmbientLocked() {
+        val soundPool = pool ?: return
+        if (ambientStream != 0) {
+            soundPool.stop(ambientStream)
+            ambientStream = 0
+            lastAmbientVolume = -1f
+            lastAmbientRate = -1f
+            baseAmbientVolume = -1f
+        }
+        if (musicStream != 0) {
+            soundPool.stop(musicStream)
+            musicStream = 0
+            lastMusicVolume = -1f
+            lastMusicRate = -1f
+            baseMusicVolume = -1f
         }
     }
 
@@ -388,9 +472,19 @@ class SoundManager(context: Context) {
             soundPool.setVolume(skidStream, volume, volume)
             lastSkidVolume = volume
         }
+        if (ambientStream != 0 && baseAmbientVolume >= 0f) {
+            val volume = baseAmbientVolume * factor
+            soundPool.setVolume(ambientStream, volume, volume)
+            lastAmbientVolume = volume
+        }
+        if (musicStream != 0 && baseMusicVolume >= 0f) {
+            val volume = baseMusicVolume * factor
+            soundPool.setVolume(musicStream, volume, volume)
+            lastMusicVolume = volume
+        }
     }
 
-    private fun duckFactor(): Float = if (ducked) 0.22f else 1f
+    private fun duckFactor(): Float = AudioMixer.duckFactor(ducked)
 
     private fun requestFocusLocked(): Boolean {
         if (hasFocus) return true

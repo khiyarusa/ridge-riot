@@ -21,6 +21,7 @@ import com.qoder.climbcar.audio.SoundManager
 import com.qoder.climbcar.i18n.Loc
 import com.qoder.climbcar.game.AchievementState
 import com.qoder.climbcar.game.Achievements
+import com.qoder.climbcar.audio.AudioMixer
 import com.qoder.climbcar.game.Biome
 import com.qoder.climbcar.game.CarCosmetics
 import com.qoder.climbcar.game.CarProfile
@@ -134,6 +135,9 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
 
     @Volatile
     private var hapticsEnabled = true
+
+    @Volatile
+    private var musicEnabled = true
 
     @Volatile
     private var selectedBiome = Biome.MEADOW
@@ -273,13 +277,13 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             messageUntilNanos = System.nanoTime() + 5_000_000_000L
             showNotice(text, 3.4f)
             sound.playUnlock()
-            haptics.tick(26L, 150)
+            haptics.playPattern("badge")
         }
 
         override fun onFuelPickup(amount: Int) {
             showNotice(Loc.pick("سوخت +${Fa.number(amount)}", "Fuel +${Fa.number(amount)}"), 1.6f)
             sound.playCoin()
-            haptics.tick(8L, 60)
+            haptics.playPattern("fuel")
         }
 
         override fun onMilestone(meters: Int, coins: Int) {
@@ -678,7 +682,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             history = store.history(),
             leaderboard = store.leaderboard(5),
             gems = store.gems,
-            achievementPage = achievementPage
+            achievementPage = achievementPage,
+            musicEnabled = musicEnabled
         )
     }
 
@@ -692,6 +697,9 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         achievements = Achievements.states(stats, store.claimedAchievementIds())
         daily = store.dailySnapshot()
         sensitivityIndex = store.sensitivityIndex
+        soundEnabled = store.soundEnabled
+        hapticsEnabled = store.hapticsEnabled
+        musicEnabled = store.musicEnabled
         selectedMode = store.selectedMode
         weekly = store.weeklySnapshot()
         stageStars = store.stageStarsFor(selectedBiome)
@@ -743,6 +751,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         }
 
         sound.enabled = soundEnabled
+        sound.musicEnabled = musicEnabled
+        sound.setBiome(selectedBiome)
         haptics.enabled = hapticsEnabled
         sound.startEngine()
         sound.playStart()
@@ -891,7 +901,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         var reward = ""
         if (newly.isNotEmpty()) {
             sound.playAchievement()
-            haptics.tick(30L, 160)
+            haptics.playPattern("badge")
             val total = newly.sumOf { it.reward }
             reward = if (newly.size == 1) {
                 Loc.pick(
@@ -951,6 +961,14 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         haptics.enabled = hapticsEnabled
         if (hapticsEnabled) haptics.tick(10L, 70)
         sound.playTick()
+    }
+
+    private fun toggleMusic() {
+        musicEnabled = !musicEnabled
+        store.musicEnabled = musicEnabled
+        sound.musicEnabled = musicEnabled
+        if (musicEnabled) sound.playClick() else sound.playTick()
+        haptics.tick(8L, 50)
     }
 
     private fun toggleLocale() {
@@ -1252,6 +1270,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 when {
                     layout.soundToggle.contains(x, y) -> toggleSound()
                     layout.hapticsToggle.contains(x, y) -> toggleHaptics()
+                    layout.musicToggle.contains(x, y) -> toggleMusic()
                     layout.languageToggle.contains(x, y) -> toggleLocale()
                     layout.resetTutorial.contains(x, y) -> {
                         store.tutorialSeen = false
@@ -1346,7 +1365,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         if (newly.isEmpty()) return null
         refreshRewardsOnly()
         sound.playAchievement()
-        haptics.tick(30L, 160)
+        haptics.playPattern("badge")
         val total = newly.sumOf { it.reward }
         showMessage(
             Loc.pick(

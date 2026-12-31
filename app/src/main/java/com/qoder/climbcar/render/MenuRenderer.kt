@@ -79,7 +79,8 @@ data class MenuData(
     val history: List<Float> = emptyList(),
     val leaderboard: List<Triple<String, Float, Boolean>> = emptyList(),
     val gems: Int = 0,
-    val achievementPage: Int = 0
+    val achievementPage: Int = 0,
+    val musicEnabled: Boolean = true
 )
 
 /**
@@ -2344,6 +2345,7 @@ class MenuRenderer {
 
         drawToggleRow(canvas, layout.soundToggle, "افکت صوتی", "موتور، برخورد، سکه و رابط", data.soundEnabled, GOLD, height)
         drawToggleRow(canvas, layout.hapticsToggle, "لرزش", "بازخورد لمسی ماشین", data.hapticsEnabled, 0xFF9BE7FF.toInt(), height)
+        drawToggleRow(canvas, layout.musicToggle, "موسیقی و محیط", "تم هر محیط و صدای پس‌زمینه", data.musicEnabled, 0xFFB388FF.toInt(), height)
         drawToggleRow(
             canvas,
             layout.languageToggle,

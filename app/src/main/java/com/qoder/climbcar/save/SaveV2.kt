@@ -54,7 +54,9 @@ data class SaveData(
     /** Gem currency earned only from achievements/daily/weekly/cup. */
     var gems: Int = 0,
     /** Last 40 economy ledger entries ("c:+5:run", "g:+1:badge"). */
-    var ledger: MutableList<String> = mutableListOf()
+    var ledger: MutableList<String> = mutableListOf(),
+    /** Separate music/ambience toggle (SFX uses soundEnabled). */
+    var musicEnabled: Boolean = true
 )
 
 /**
@@ -118,6 +120,7 @@ object SaveCodec {
         entries["history"] = data.history.takeLast(20).joinToString(",") { it.toString() }
         entries["gems"] = data.gems.toString()
         entries["ledger"] = data.ledger.takeLast(40).joinToString(",") { escape(it) }
+        entries["music_enabled"] = data.musicEnabled.toString()
         val body = buildString {
             append(MAGIC).append('\n')
             for ((k, v) in entries) {
@@ -214,7 +217,8 @@ object SaveCodec {
                 }?.toMap()?.toMutableMap() ?: mutableMapOf(),
                 history = csv(map["history"]).mapNotNull { it.toFloatOrNull() }.takeLast(20).toMutableList(),
                 gems = map["gems"]?.toInt()?.coerceAtLeast(0) ?: 0,
-                ledger = csv(map["ledger"]).takeLast(40).toMutableList()
+                ledger = csv(map["ledger"]).takeLast(40).toMutableList(),
+                musicEnabled = map["music_enabled"]?.toBooleanStrictOrNull() ?: true
             )
         } catch (_: Exception) {
             null

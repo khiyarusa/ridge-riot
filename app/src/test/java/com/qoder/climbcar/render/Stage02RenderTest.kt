@@ -109,7 +109,7 @@ class Stage02RenderTest {
                 menu.cosmeticButtons + menu.qualityChips +
                 menu.sensitivityChips + listOf(
                     menu.start, menu.sound, menu.coinPill, menu.bestPill, menu.editName,
-                    menu.soundToggle, menu.hapticsToggle, menu.languageToggle,
+                    menu.soundToggle, menu.hapticsToggle, menu.musicToggle, menu.languageToggle,
                     menu.resetTutorial, menu.resetProgress, menu.guidePrev, menu.guideNext,
                     menu.homeProfile, menu.homeDaily
                 )

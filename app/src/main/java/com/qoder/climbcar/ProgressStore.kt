@@ -79,6 +79,13 @@ class ProgressStore(context: Context) {
             persist()
         }
 
+    var musicEnabled: Boolean
+        get() = data.musicEnabled
+        set(value) {
+            data.musicEnabled = value
+            persist()
+        }
+
     var hapticsEnabled: Boolean
         get() = data.hapticsEnabled
         set(value) {
@@ -585,6 +592,7 @@ class ProgressStore(context: Context) {
             driverName = name,
             soundEnabled = data.soundEnabled,
             hapticsEnabled = data.hapticsEnabled,
+            musicEnabled = data.musicEnabled,
             qualityId = data.qualityId,
             sensitivityIndex = data.sensitivityIndex,
             locale = data.locale
@@ -597,6 +605,7 @@ class ProgressStore(context: Context) {
         data.driverName = fresh.driverName
         data.soundEnabled = fresh.soundEnabled
         data.hapticsEnabled = fresh.hapticsEnabled
+        data.musicEnabled = fresh.musicEnabled
         data.qualityId = fresh.qualityId
         data.sensitivityIndex = fresh.sensitivityIndex
         data.tutorialSeen = fresh.tutorialSeen
