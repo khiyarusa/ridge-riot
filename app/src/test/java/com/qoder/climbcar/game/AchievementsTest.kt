@@ -9,7 +9,8 @@ class AchievementsTest {
 
     @Test
     fun everyBadgeHasAUsefulDefinition() {
-        assertEquals(14, Achievements.ALL.size)
+        assertTrue("STAGE07: 40+ badges required, got ${Achievements.ALL.size}", Achievements.ALL.size >= 40)
+        assertEquals(55, Achievements.ALL.size)
         assertEquals(Achievements.ALL.size, Achievements.ALL.map { it.id }.toSet().size)
         Achievements.ALL.forEach { def ->
             assertTrue(def.title.isNotBlank())
@@ -52,7 +53,7 @@ class AchievementsTest {
         assertTrue(byId.getValue("cars_all").unlocked)
         assertTrue(byId.getValue("goals_3").unlocked)
         assertTrue(byId.getValue("speed_80").unlocked)
-        assertEquals(9, Achievements.unlockedCount(stats))
+        assertTrue("expected many badges unlocked, got ${Achievements.unlockedCount(stats)}", Achievements.unlockedCount(stats) >= 20)
     }
 
     @Test

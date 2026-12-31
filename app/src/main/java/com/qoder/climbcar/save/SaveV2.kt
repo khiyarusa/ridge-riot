@@ -50,7 +50,11 @@ data class SaveData(
     /** "biome/mode/car" -> checksummed GhostCodec string. */
     var ghosts: MutableMap<String, String> = mutableMapOf(),
     /** Last 20 run distances for the profile stats graph. */
-    var history: MutableList<Float> = mutableListOf()
+    var history: MutableList<Float> = mutableListOf(),
+    /** Gem currency earned only from achievements/daily/weekly/cup. */
+    var gems: Int = 0,
+    /** Last 40 economy ledger entries ("c:+5:run", "g:+1:badge"). */
+    var ledger: MutableList<String> = mutableListOf()
 )
 
 /**
@@ -112,6 +116,8 @@ object SaveCodec {
         entries["ghosts"] = data.ghosts.entries.sortedBy { it.key }
             .joinToString(";") { "${it.key}=${it.value}" }
         entries["history"] = data.history.takeLast(20).joinToString(",") { it.toString() }
+        entries["gems"] = data.gems.toString()
+        entries["ledger"] = data.ledger.takeLast(40).joinToString(",") { escape(it) }
         val body = buildString {
             append(MAGIC).append('\n')
             for ((k, v) in entries) {
@@ -206,7 +212,9 @@ object SaveCodec {
                     if (at <= 0) return@mapNotNull null
                     entry.substring(0, at) to entry.substring(at + 1)
                 }?.toMap()?.toMutableMap() ?: mutableMapOf(),
-                history = csv(map["history"]).mapNotNull { it.toFloatOrNull() }.takeLast(20).toMutableList()
+                history = csv(map["history"]).mapNotNull { it.toFloatOrNull() }.takeLast(20).toMutableList(),
+                gems = map["gems"]?.toInt()?.coerceAtLeast(0) ?: 0,
+                ledger = csv(map["ledger"]).takeLast(40).toMutableList()
             )
         } catch (_: Exception) {
             null

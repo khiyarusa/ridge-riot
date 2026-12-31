@@ -117,6 +117,47 @@ class ProgressStore(context: Context) {
             persist()
         }
 
+    var gems: Int
+        get() = data.gems
+        set(value) {
+            data.gems = max(0, value)
+            persist()
+        }
+
+    fun addGems(amount: Int, reason: String = "reward") {
+        if (amount <= 0) return
+        data.gems += amount
+        logLedger(0, amount, reason)
+        persist()
+    }
+
+    fun spendCoins(amount: Int, reason: String = "spend"): Boolean {
+        if (amount <= 0) return true
+        if (data.coins < amount) return false
+        data.coins -= amount
+        logLedger(-amount, 0, reason)
+        persist()
+        return true
+    }
+
+    fun spendGems(amount: Int, reason: String = "spend"): Boolean {
+        if (amount <= 0) return true
+        if (data.gems < amount) return false
+        data.gems -= amount
+        logLedger(0, -amount, reason)
+        persist()
+        return true
+    }
+
+    private fun logLedger(deltaCoins: Int, deltaGems: Int, reason: String) {
+        if (deltaCoins == 0 && deltaGems == 0) return
+        if (deltaCoins != 0) data.ledger.add("c:${if (deltaCoins > 0) "+" else ""}$deltaCoins:$reason")
+        if (deltaGems != 0) data.ledger.add("g:${if (deltaGems > 0) "+" else ""}$deltaGems:$reason")
+        while (data.ledger.size > 40) data.ledger.removeAt(0)
+    }
+
+    fun ledger(): List<String> = data.ledger.toList()
+
     var selectedMode: GameMode
         get() = GameMode.byId(data.selectedMode)
         set(value) {
@@ -149,10 +190,11 @@ class ProgressStore(context: Context) {
 
     fun isCarOwned(id: String): Boolean = id == CarProfile.CORAL.id || data.ownedCars.contains(id)
 
-    fun addCoins(amount: Int) {
+    fun addCoins(amount: Int, reason: String = "run") {
         if (amount <= 0) return
         data.totalCoinsEarned += amount
         data.coins += amount
+        logLedger(amount, 0, reason)
         persist()
     }
 
@@ -162,6 +204,7 @@ class ProgressStore(context: Context) {
         if (data.coins < profile.price) return false
         data.coins -= profile.price
         data.ownedCars.add(profile.id)
+        logLedger(-profile.price, 0, "car:${profile.id}")
         persist()
         return true
     }
@@ -180,6 +223,8 @@ class ProgressStore(context: Context) {
 
     fun recordCupTrophy() {
         data.cupTrophies += 1
+        data.gems += 2
+        logLedger(0, 2, "cup")
         persist()
     }
 
@@ -214,6 +259,8 @@ class ProgressStore(context: Context) {
             data.weeklyClaimed = true
             data.coins += challenge.reward
             data.totalCoinsEarned += challenge.reward
+            data.gems += 2
+            logLedger(challenge.reward, 2, "weekly")
             rewardClaimed = challenge
         }
         persist()
@@ -262,6 +309,7 @@ class ProgressStore(context: Context) {
         if (Cosmetics.normalized(next) == current) return true
         data.coins -= cost
         data.cosmetics[carId] = Cosmetics.normalized(next)
+        logLedger(-cost, 0, "cosmetic:$carId:$slot")
         persist()
         return true
     }
@@ -279,6 +327,7 @@ class ProgressStore(context: Context) {
         if (Cosmetics.normalized(next) == current) return true
         data.coins -= cost
         driverCosmetics = next
+        logLedger(-cost, 0, "driver-cosmetic:$slot")
         return true
     }
 
@@ -291,6 +340,7 @@ class ProgressStore(context: Context) {
         if (data.coins < cost) return false
         data.coins -= cost
         data.upgrades[upgradeKey(carId, part)] = level + 1
+        logLedger(-cost, 0, "upgrade:$carId:${part.id}")
         persist()
         return true
     }
@@ -449,7 +499,10 @@ class ProgressStore(context: Context) {
         totalFlips = data.totalFlips,
         carsOwned = ownedCarIds().size,
         goalsCompleted = data.goals.size,
-        topSpeedKmh = data.topSpeedRecord
+        topSpeedKmh = data.topSpeedRecord,
+        gemsEarned = data.gems,
+        stageStars = data.stageStars.values.sum(),
+        cupTrophies = data.cupTrophies
     )
 
     fun claimedAchievementIds(): Set<String> = data.achievements.toSet()
@@ -464,9 +517,12 @@ class ProgressStore(context: Context) {
         val newly = Achievements.ALL.filter { !claimed.contains(it.id) && Achievements.isUnlocked(it, stats) }
         if (newly.isEmpty()) return emptyList()
         val reward = newly.sumOf { it.reward }
+        val gemReward = newly.sumOf { it.gems }
         for (badge in newly) claimed.add(badge.id)
         data.coins += reward
         data.totalCoinsEarned += reward
+        data.gems += gemReward
+        logLedger(reward, gemReward, "badge")
         persist()
         return newly
     }
@@ -511,6 +567,8 @@ class ProgressStore(context: Context) {
             data.dailyClaimed = true
             data.coins += challenge.reward
             data.totalCoinsEarned += challenge.reward
+            data.gems += 1
+            logLedger(challenge.reward, 1, "daily")
             rewardClaimed = challenge
         }
         persist()
@@ -568,6 +626,8 @@ class ProgressStore(context: Context) {
         data.records = fresh.records
         data.ghosts = fresh.ghosts
         data.history = fresh.history
+        data.gems = fresh.gems
+        data.ledger = fresh.ledger
         persist()
     }
 

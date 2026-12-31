@@ -148,6 +148,9 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     private var stageStars = 0
 
     @Volatile
+    private var achievementPage = 0
+
+    @Volatile
     private var selectedCar = CarProfile.CORAL
 
     @Volatile
@@ -673,7 +676,9 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             weekly = weekly,
             stageStars = stageStars,
             history = store.history(),
-            leaderboard = store.leaderboard(5)
+            leaderboard = store.leaderboard(5),
+            gems = store.gems,
+            achievementPage = achievementPage
         )
     }
 
@@ -1082,6 +1087,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             if (tab != menuTab) {
                 menuTab = tab
                 if (tab == MenuTab.GUIDE) guidePage = 0
+                if (tab == MenuTab.ACHIEVEMENTS) achievementPage = 0
                 sound.playTick()
                 haptics.tick(6L, 45)
                 refreshProfile()
@@ -1227,7 +1233,20 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 }
             }
 
-            MenuTab.ACHIEVEMENTS -> Unit
+            MenuTab.ACHIEVEMENTS -> {
+                val perPage = 12
+                val pages = ((achievements.size + perPage - 1) / perPage).coerceAtLeast(1)
+                when {
+                    layout.guidePrev.contains(x, y) -> {
+                        if (achievementPage > 0) achievementPage -= 1
+                        sound.playTick()
+                    }
+                    layout.guideNext.contains(x, y) -> {
+                        if (achievementPage < pages - 1) achievementPage += 1
+                        sound.playTick()
+                    }
+                }
+            }
 
             MenuTab.SETTINGS -> {
                 when {

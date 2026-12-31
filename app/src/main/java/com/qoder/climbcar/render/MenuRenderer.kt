@@ -77,7 +77,9 @@ data class MenuData(
     val weekly: DailySnapshot? = null,
     val stageStars: Int = 0,
     val history: List<Float> = emptyList(),
-    val leaderboard: List<Triple<String, Float, Boolean>> = emptyList()
+    val leaderboard: List<Triple<String, Float, Boolean>> = emptyList(),
+    val gems: Int = 0,
+    val achievementPage: Int = 0
 )
 
 /**
@@ -2067,7 +2069,7 @@ class MenuRenderer {
             Fa.text(
                 Loc.pick(
                     "ماشین‌ها: ${Fa.number(data.stats.carsOwned)} از ${Fa.number(PROFILES.size)}  •  هدف‌ها: ${Fa.number(data.stats.goalsCompleted)} از ${Fa.number(BIOMES.size)}",
-                    "Cars: ${Fa.number(data.stats.carsOwned)} of ${Fa.number(PROFILES.size)}  •  Goals: ${Fa.number(data.stats.goalsCompleted)} of ${Fa.number(BIOMES.size)}"
+                    "Cars: ${Fa.number(data.stats.carsOwned)} of ${Fa.number(PROFILES.size)}  •  Goals: ${Fa.number(data.stats.goalsCompleted)} of ${Fa.number(BIOMES.size)}  •  Gems: ${Fa.number(data.gems)}"
                 )
             ),
             badgesCard.right - height * 0.020f,
@@ -2174,12 +2176,18 @@ class MenuRenderer {
         val contentTop = height * 0.140f
         val gap = height * 0.012f
         val cellW = (contentRight - contentLeft - gap) / 2f
-        val cellH = height * 0.080f
+        val cellH = height * 0.078f
         val rowGap = height * 0.007f
-
-        data.achievements.forEachIndexed { index, state ->
-            val col = index % 2
-            val row = index / 2
+        val perPage = 12
+        val pages = ((data.achievements.size + perPage - 1) / perPage).coerceAtLeast(1)
+        val page = data.achievementPage.coerceIn(0, pages - 1)
+        val start = page * perPage
+        val end = min(data.achievements.size, start + perPage)
+        for (index in start until end) {
+            val state = data.achievements[index]
+            val local = index - start
+            val col = local % 2
+            val row = local / 2
             val right = if (col == 0) contentRight else contentRight - cellW - gap
             val top = contentTop + row * (cellH + rowGap)
             drawAchievementCell(
@@ -2190,6 +2198,22 @@ class MenuRenderer {
                 time
             )
         }
+        drawNavButton(canvas, layout.guidePrev, "قبلی", page > 0, height)
+        drawNavButton(canvas, layout.guideNext, Loc.pick("بعدی", "Next"), page < pages - 1, height)
+        text.textAlign = Paint.Align.CENTER
+        text.textSize = height * 0.022f
+        text.color = 0x99CFE4F1.toInt()
+        canvas.drawText(
+            Fa.text(
+                Loc.pick(
+                    "صفحه ${Fa.number(page + 1)} از ${Fa.number(pages)} • ${Fa.number(data.achievements.size)} نشان",
+                    "Page ${Fa.number(page + 1)} of ${Fa.number(pages)} • ${Fa.number(data.achievements.size)} badges"
+                )
+            ),
+            width / 2f,
+            layout.guidePrev.centerY() + height * 0.008f,
+            text
+        )
     }
 
     private fun drawAchievementCell(
