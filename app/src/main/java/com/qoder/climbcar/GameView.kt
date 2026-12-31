@@ -27,6 +27,9 @@ import com.qoder.climbcar.game.CarProfile
 import com.qoder.climbcar.game.Cosmetics
 import com.qoder.climbcar.game.DecalStyle
 import com.qoder.climbcar.game.DriverCosmetics
+import com.qoder.climbcar.game.GameMode
+import com.qoder.climbcar.game.ModeRules
+import com.qoder.climbcar.game.Weekly
 import com.qoder.climbcar.game.HelmetStyle
 import com.qoder.climbcar.game.OutfitStyle
 import com.qoder.climbcar.game.RoofCargoStyle
@@ -133,6 +136,15 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
 
     @Volatile
     private var selectedBiome = Biome.MEADOW
+
+    @Volatile
+    private var selectedMode = GameMode.ENDLESS
+
+    @Volatile
+    private var weekly: DailySnapshot = DailySnapshot(Weekly.of(Daily.todayEpochDay()), 0f, false)
+
+    @Volatile
+    private var stageStars = 0
 
     @Volatile
     private var selectedCar = CarProfile.CORAL
@@ -454,7 +466,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                             selectedCar,
                             store.tuningFor(selectedCar.id),
                             store.cosmeticsFor(selectedCar.id),
-                            store.driverCosmetics
+                            store.driverCosmetics,
+                            selectedMode
                         )
                         fresh.particleScale = quality.particleScale
                         fresh.trackLimit = quality.trackLimit
@@ -654,7 +667,10 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             english = Loc.english,
             tuning = store.tuningFor(selectedCar.id),
             cosmetics = store.cosmeticsFor(selectedCar.id),
-            driverCosmetics = store.driverCosmetics
+            driverCosmetics = store.driverCosmetics,
+            mode = selectedMode,
+            weekly = weekly,
+            stageStars = stageStars
         )
     }
 
@@ -668,6 +684,9 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         achievements = Achievements.states(stats, store.claimedAchievementIds())
         daily = store.dailySnapshot()
         sensitivityIndex = store.sensitivityIndex
+        selectedMode = store.selectedMode
+        weekly = store.weeklySnapshot()
+        stageStars = store.stageStarsFor(selectedBiome)
     }
 
     private fun refreshRewardsOnly() {
@@ -687,7 +706,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             selectedCar,
             store.tuningFor(selectedCar.id),
             store.cosmeticsFor(selectedCar.id),
-            store.driverCosmetics
+            store.driverCosmetics,
+            selectedMode
         )
         newWorld.setBest(store.bestDistance)
         newWorld.listener = listener
@@ -830,6 +850,29 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             airTime = current.totalAirTime,
             topSpeedKmh = current.topSpeedKmh
         )
+        val weeklyResult = if (selectedMode == GameMode.WEEKLY) {
+            store.recordWeeklyRun(
+                epochDay = Daily.todayEpochDay(),
+                distance = distance,
+                runCoins = current.runCoins,
+                airTime = current.totalAirTime,
+                topSpeedKmh = current.topSpeedKmh
+            )
+        } else null
+        if (current.modeConfig.starLadder || selectedMode == GameMode.STAGE) {
+            store.recordStageStars(current.biome, current.goalTier)
+            stageStars = store.stageStarsFor(current.biome)
+        }
+        val cupBonus = if (selectedMode == GameMode.CUP && current.cupPassed) {
+            store.recordCupTrophy()
+            val roundIndex = com.qoder.climbcar.game.Cup.ROUNDS.indexOfFirst { it.biomeId == current.biome.id }.coerceAtLeast(0)
+            val round = com.qoder.climbcar.game.Cup.roundFor(roundIndex)
+            store.addCoins(round.reward)
+            Loc.pick(
+                "جام: دور رد شد! +${Fa.number(round.reward)} سکه",
+                "Cup: round cleared! +${Fa.number(round.reward)} coins"
+            )
+        } else ""
         refreshRewardsOnly()
         var reward = ""
         if (newly.isNotEmpty()) {
@@ -856,6 +899,17 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 "Daily challenge cleared! +${Fa.number(dailyResult.reward)} coins"
             )
             reward = if (reward.isEmpty()) dailyText else "$reward  •  $dailyText"
+        }
+        if (weeklyResult != null) {
+            sound.playDaily()
+            val weeklyText = Loc.pick(
+                "چالش هفتگی زدی! +${Fa.number(weeklyResult.reward)} سکه",
+                "Weekly challenge cleared! +${Fa.number(weeklyResult.reward)} coins"
+            )
+            reward = if (reward.isEmpty()) weeklyText else "$reward  •  $weeklyText"
+        }
+        if (cupBonus.isNotEmpty()) {
+            reward = if (reward.isEmpty()) cupBonus else "$reward  •  $cupBonus"
         }
         if (reward.isNotEmpty()) pendingRewardText = reward
         return reward
@@ -1039,6 +1093,20 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
 
         when (menuTab) {
             MenuTab.HOME -> {
+                if (layout.modePill.contains(x, y)) {
+                    val next = GameMode.values()[(selectedMode.ordinal + 1) % GameMode.values().size]
+                    selectedMode = next
+                    store.selectedMode = next
+                    attractDirty = true
+                    sound.playClick()
+                    haptics.tick(8L, 55)
+                    val cfg = ModeRules.config(next)
+                    showMessage(Loc.pick(
+                        "حالت: ${next.label} • ${cfg.description}",
+                        "Mode: ${next.labelEn} • ${cfg.descriptionEn}"
+                    ))
+                    return
+                }
                 if (layout.homeProfile.contains(x, y)) {
                     menuTab = MenuTab.PROFILE
                     sound.playTick()
@@ -1051,6 +1119,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                         if (biome != selectedBiome) {
                             selectedBiome = biome
                             store.selectedBiome = biome
+                            stageStars = store.stageStarsFor(biome)
                             attractDirty = true
                             sound.playClick()
                             haptics.tick(8L, 60)
@@ -1434,6 +1503,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
                 store.clearProgress()
                 selectedBiome = Biome.MEADOW
                 selectedCar = CarProfile.CORAL
+                selectedMode = GameMode.ENDLESS
+                stageStars = 0
                 attractDirty = true
                 achievements = Achievements.states(PlayerStats(), emptySet())
                 refreshProfile()

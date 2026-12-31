@@ -37,7 +37,14 @@ data class SaveData(
     var upgrades: MutableMap<String, Int> = mutableMapOf(),
     /** carId -> cosmetic selection; absent keys are factory defaults. */
     var cosmetics: MutableMap<String, CarCosmetics> = mutableMapOf(),
-    var driverCosmetics: DriverCosmetics = DriverCosmetics()
+    var driverCosmetics: DriverCosmetics = DriverCosmetics(),
+    var selectedMode: String = "endless",
+    /** biomeId -> best star tier (0..5); stage ladder progress. */
+    var stageStars: MutableMap<String, Int> = mutableMapOf(),
+    var cupTrophies: Int = 0,
+    var weeklyWeek: Long = Long.MIN_VALUE,
+    var weeklyBest: Float = 0f,
+    var weeklyClaimed: Boolean = false
 )
 
 /**
@@ -87,6 +94,13 @@ object SaveCodec {
             }
         val dc = Cosmetics.normalized(data.driverCosmetics)
         entries["driver_cosmetics"] = "${dc.helmet},${dc.outfit},${dc.title}"
+        entries["selected_mode"] = data.selectedMode
+        entries["stage_stars"] = data.stageStars.entries.sortedBy { it.key }
+            .joinToString(",") { "${it.key}:${it.value}" }
+        entries["cup_trophies"] = data.cupTrophies.toString()
+        entries["weekly_week"] = data.weeklyWeek.toString()
+        entries["weekly_best"] = data.weeklyBest.toString()
+        entries["weekly_claimed"] = data.weeklyClaimed.toString()
         val body = buildString {
             append(MAGIC).append('\n')
             for ((k, v) in entries) {
@@ -157,7 +171,19 @@ object SaveCodec {
                 }?.toMap()?.toMutableMap() ?: mutableMapOf(),
                 driverCosmetics = map["driver_cosmetics"]?.split(',')?.mapNotNull { it.trim().toIntOrNull() }
                     ?.let { if (it.size >= 3) Cosmetics.normalized(DriverCosmetics(it[0], it[1], it[2])) else DriverCosmetics() }
-                    ?: DriverCosmetics()
+                    ?: DriverCosmetics(),
+                selectedMode = map["selected_mode"] ?: "endless",
+                stageStars = csv(map["stage_stars"]).mapNotNull { entry ->
+                    val at = entry.lastIndexOf(':')
+                    if (at <= 0) return@mapNotNull null
+                    val key = entry.substring(0, at)
+                    val stars = entry.substring(at + 1).toIntOrNull()?.coerceIn(0, 5) ?: return@mapNotNull null
+                    if (stars <= 0) null else key to stars
+                }.toMap().toMutableMap(),
+                cupTrophies = map["cup_trophies"]?.toInt()?.coerceAtLeast(0) ?: 0,
+                weeklyWeek = map["weekly_week"]?.toLong() ?: Long.MIN_VALUE,
+                weeklyBest = map["weekly_best"]?.toFloat() ?: 0f,
+                weeklyClaimed = map["weekly_claimed"]?.toBooleanStrictOrNull() ?: false
             )
         } catch (_: Exception) {
             null

@@ -16,11 +16,13 @@ import com.qoder.climbcar.game.CrashCause
 import com.qoder.climbcar.game.DayPhase
 import com.qoder.climbcar.game.Daily
 import com.qoder.climbcar.game.DailySnapshot
+import com.qoder.climbcar.game.GameMode
 import com.qoder.climbcar.game.GameState
 import com.qoder.climbcar.game.GameWorld
 import com.qoder.climbcar.game.PlayerStats
 import com.qoder.climbcar.game.Terrain
 import com.qoder.climbcar.game.Tuning
+import com.qoder.climbcar.game.Weekly
 import com.qoder.climbcar.i18n.Loc
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -393,6 +395,28 @@ class ScreenshotSmokeTest {
                 save(render(locale, w, h) { canvas ->
                     MenuRenderer().draw(canvas, data, w.toFloat(), h.toFloat(), 3.4f, live)
                 }.let { Shot("$locale-$name-${w}x$h", it.bitmap) }, outDir)
+            }
+        }
+    }
+
+    @Test
+    fun rendersStage05ModePillsFaEn() {
+        val outDir = File(System.getProperty("ridge.screenshot.dir") ?: "build/screenshots")
+        val w = 1280
+        val h = 720
+        for (locale in listOf("fa", "en")) {
+            val english = locale == "en"
+            for (mode in listOf(GameMode.STAGE, GameMode.COIN_RUSH, GameMode.WEEKLY, GameMode.FUEL_NITRO, GameMode.CUP)) {
+                val base = menuData(MenuTab.HOME, english)
+                val data = base.copy(
+                    mode = mode,
+                    weekly = DailySnapshot(Weekly.of(Daily.todayEpochDay()), 120f, false),
+                    stageStars = 3
+                )
+                val live = attractWorld(data, 3.0f)
+                save(render(locale, w, h) { canvas ->
+                    MenuRenderer().draw(canvas, data, w.toFloat(), h.toFloat(), 3.4f, live)
+                }.let { Shot("$locale-mode-${mode.id}-${w}x$h", it.bitmap) }, outDir)
             }
         }
     }

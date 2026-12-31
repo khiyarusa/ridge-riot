@@ -23,7 +23,8 @@ class MenuLayout(
     val guidePrev: RectF,
     val guideNext: RectF,
     val homeProfile: RectF,
-    val homeDaily: RectF
+    val homeDaily: RectF,
+    val modePill: RectF
 ) {
     fun tabIndexAt(x: Float, y: Float): Int {
         for (i in tabs.indices) if (tabs[i].contains(x, y)) return i
@@ -254,6 +255,9 @@ object UiLayout {
         val guidePrev = RectF(contentRight - navW, navTop, contentRight, navTop + navH)
         val guideNext = RectF(contentLeft, navTop, contentLeft + navW, navTop + navH)
 
+        // Home: mode selector sits just under the 2×4 biome grid.
+        val modePill = RectF(margin, height * 0.272f, margin + height * 0.300f, height * 0.272f + height * 0.060f)
+
         // Home: compact driver plate + daily challenge flank the play button so
         // the middle of the screen stays open for the live attract run.
         val sideH = height * 0.088f
@@ -284,7 +288,8 @@ object UiLayout {
             guidePrev = guidePrev,
             guideNext = guideNext,
             homeProfile = homeProfile,
-            homeDaily = homeDaily
+            homeDaily = homeDaily,
+            modePill = modePill
         )
     }
 

@@ -2541,11 +2541,18 @@ class GameRenderer {
         canvas.drawRoundRect(rect, height * 0.040f, height * 0.040f, stroke)
 
         val outOfFuel = world.crashCause == CrashCause.FUEL
-        textBlack.color = if (outOfFuel) GOLD else CORAL
+        val timedOut = world.crashCause == CrashCause.TIME
+        textBlack.color = if (outOfFuel || timedOut) GOLD else CORAL
         textBlack.textAlign = Paint.Align.CENTER
         textBlack.textSize = height * 0.082f
         canvas.drawText(
-            Fa.text(if (outOfFuel) "سوخت تموم شد!" else "داغون شدی!"),
+            Fa.text(
+                when {
+                    outOfFuel -> "سوخت تموم شد!"
+                    timedOut -> "زمان تموم شد!"
+                    else -> "داغون شدی!"
+                }
+            ),
             panelCx, top + panelH * 0.135f, textBlack
         )
 
@@ -2561,6 +2568,10 @@ class GameRenderer {
             CrashCause.FLIP -> Loc.pick(
                 "اون‌قدر چرخیدی که خودت هم گم شدی. این چرخش کوفتی به دردت نمی‌خورد.",
                 "You spun so long you lost track. That flip was not worth it."
+            )
+            CrashCause.TIME -> Loc.pick(
+                "زمان هجوم سکه تموم شد! دفعه بعد تندتر بکوب.",
+                "Coin rush time is up! Hit it faster next time."
             )
             else -> Loc.pick(
                 "سرعت بود یا بی‌احتیاطی؟ فرقی نداره؛ بلند شو، قراضه رو بکش بالا.",

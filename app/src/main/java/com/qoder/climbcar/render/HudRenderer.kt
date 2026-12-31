@@ -250,6 +250,19 @@ class HudRenderer {
         textBold.color = if (low) accent else 0xCCE8F2F8.toInt()
         fitText(textBold, fuelText, (barRight - barLeft), pillH * 0.24f, pillH * 0.16f)
         canvas.drawText(fuelText, barRight, r.centerY() - pillH * 0.06f, textBold)
+        if (world.modeConfig.nitroEnabled) {
+            val nitroFraction = (world.nitro / world.maxNitro).coerceIn(0f, 1f)
+            val nTop = barTop + barHeight + pillH * 0.075f
+            val nH = max(2.5f, pillH * 0.075f)
+            rect.set(barLeft, nTop, barRight, nTop + nH)
+            fill.color = 0x55394B58
+            canvas.drawRoundRect(rect, nH * 0.5f, nH * 0.5f, fill)
+            if (nitroFraction > 0.01f) {
+                rect.set(barLeft, nTop, barLeft + (barRight - barLeft) * nitroFraction, nTop + nH)
+                fill.color = if (world.nitroActive) 0xFF7CFFB2.toInt() else 0xFF57D4FF.toInt()
+                canvas.drawRoundRect(rect, nH * 0.5f, nH * 0.5f, fill)
+            }
+        }
     }
 
     /** Compact distance + record pill with a hairline goal progress bar. */
@@ -273,7 +286,14 @@ class HudRenderer {
         fitText(textBlack, distanceText, r.width() - pad * 2f - height * 0.006f, r.height() * 0.46f, r.height() * 0.26f)
         canvas.drawText(distanceText, contentRight, r.top + r.height() * 0.45f, textBlack)
 
-        val recordText = Fa.text(
+        val recordText = if (world.modeConfig.timeLimit > 0f) {
+            Fa.text(
+                Loc.pick(
+                    "زمان ${Fa.decimal(world.timeLeft.coerceAtLeast(0f), 1)} ثانیه",
+                    "Time ${Fa.decimal(world.timeLeft.coerceAtLeast(0f), 1)} s"
+                )
+            )
+        } else Fa.text(
             Loc.pick(
                 "★ رکورد ${Fa.number(world.bestDistance.toInt())}",
                 "★ Best ${Fa.number(world.bestDistance.toInt())}"

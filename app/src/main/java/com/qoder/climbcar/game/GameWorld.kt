@@ -46,6 +46,11 @@ class FuelCan(val x: Float, val y: Float) {
     var collected = false
 }
 
+/** Nitro capsule pickup for the fuel & nitro mode. */
+class NitroCan(val x: Float, val y: Float) {
+    var collected = false
+}
+
 /** A short tyre smear on the ground; life fades from 12 s down to zero. */
 class TrackMark(
     val x: Float,
@@ -74,7 +79,8 @@ class GameWorld(
     val profile: CarProfile = CarProfile.CORAL,
     val tuning: Tuning = Tuning(),
     val cosmetics: CarCosmetics = CarCosmetics(),
-    val driverCosmetics: DriverCosmetics = DriverCosmetics()
+    val driverCosmetics: DriverCosmetics = DriverCosmetics(),
+    val mode: GameMode = GameMode.ENDLESS
 ) {
 
     companion object {
@@ -89,6 +95,7 @@ class GameWorld(
         const val COIN_RADIUS = 1.35f
         const val FUEL_RADIUS = 1.55f
         const val FUEL_CAN_REFILL = 42f
+        const val NITRO_CAPACITY = 100f
         const val TWO_PI = 6.2831855f
     }
 
@@ -172,6 +179,20 @@ class GameWorld(
     var fuel = tuning.fuelCapacity
         private set
     val maxFuel: Float = tuning.fuelCapacity
+    val modeConfig: ModeConfig = ModeRules.config(mode)
+    @Volatile
+    var nitro = if (modeConfig.nitroEnabled) 80f else 0f
+        private set
+    val maxNitro: Float = NITRO_CAPACITY
+    @Volatile
+    var nitroActive = false
+        private set
+    @Volatile
+    var timeLeft: Float = if (modeConfig.timeLimit > 0f) modeConfig.timeLimit else -1f
+        private set
+    @Volatile
+    var cupPassed = false
+        private set
 
     /** Graphics preset hook: emission counts and the particle ceiling scale with it. */
     var particleScale = 1f
@@ -195,6 +216,7 @@ class GameWorld(
     }
     val crates: List<Terrain.Destructible> get() = terrain.destructibles
     val fuelCans: List<FuelCan> = buildFuelCans()
+    val nitroCans: List<NitroCan> = buildNitroCans()
 
     val particles = ArrayList<Particle>()
     val popups = ArrayList<Popup>()
@@ -227,6 +249,11 @@ class GameWorld(
         car.reset(START_X)
         for (coin in coins) coin.collected = false
         for (can in fuelCans) can.collected = false
+        for (can in nitroCans) can.collected = false
+        nitro = if (modeConfig.nitroEnabled) 80f else 0f
+        nitroActive = false
+        timeLeft = if (modeConfig.timeLimit > 0f) modeConfig.timeLimit else -1f
+        cupPassed = false
         for (crate in terrain.destructibles) crate.alive = true
         fuel = maxFuel
         cratesBroken = 0
@@ -311,7 +338,12 @@ class GameWorld(
         val stepGas = gas.coerceIn(0f, 1f).takeIf { state == GameState.RUNNING } ?: 0f
         val stepBrake = brake.coerceIn(0f, 1f).takeIf { state == GameState.RUNNING } ?: 0f
         if (state == GameState.RUNNING) {
-            burnFuel(dt, stepGas)
+            if (modeConfig.fuelEnabled) burnFuel(dt, stepGas)
+            if (modeConfig.timeLimit > 0f) timeLeft = max(0f, timeLeft - dt)
+            if (modeConfig.nitroEnabled) {
+                nitroActive = nitro > 0.5f && stepGas > 0.40f && !car.crashed
+                if (nitroActive) nitro = max(0f, nitro - ModeRules.NITRO_DRAIN * dt)
+            } else nitroActive = false
             accumulator += dt
             var guard = 0
             while (accumulator >= STEP && guard < 30) {
@@ -329,11 +361,18 @@ class GameWorld(
 
             distance = max(distance, car.x - START_X)
             goalTier = BiomeGoalLadder.tierFor(biome, distance)
+            if (modeConfig.targetDistance > 0f && distance >= modeConfig.targetDistance) cupPassed = true
             handleGoals()
-            if (car.crashed || fuel <= 0f) {
+            val timedOut = modeConfig.timeLimit > 0f && timeLeft <= 0f
+            val fuelOut = modeConfig.fuelEnabled && fuel <= 0f
+            if (car.crashed || fuelOut || timedOut) {
                 state = GameState.CRASHED
                 crashAt = elapsed
-                crashCause = if (car.crashed) car.crashCause else CrashCause.FUEL
+                crashCause = when {
+                    car.crashed -> car.crashCause
+                    fuelOut -> CrashCause.FUEL
+                    else -> CrashCause.TIME
+                }
                 crashSettled = false
                 crashSettleTime = 0f
                 shake = if (car.crashed) 1f else 0.35f
@@ -375,12 +414,14 @@ class GameWorld(
         val wasAirborne = car.isAirborne
         val wind = WeatherSystem.windAccel(terrain.biome.hazard, terrain.biome, elapsed)
         if (wind != 0f && !car.crashed) car.vx += wind * STEP
+        car.boost = if (nitroActive) ModeRules.NITRO_BOOST else 1f
         car.update(STEP, gas, brake)
 
         if (state != GameState.RUNNING) return
 
         collectCoins()
         collectFuelCans()
+        collectNitroCans()
         collectCrates()
 
         topSpeedKmh = max(topSpeedKmh, car.speedKmh)
@@ -456,6 +497,50 @@ class GameWorld(
             }
             out.add(FuelCan(best, terrain.surfaceY(best) - 0.85f))
             x += 148f
+        }
+        return out
+    }
+
+    private fun collectNitroCans() {
+        if (!modeConfig.nitroEnabled) return
+        for (i in nitroCans.indices) {
+            val can = nitroCans[i]
+            if (can.collected) continue
+            val dx = car.x - can.x
+            val dy = (car.y - 0.1f) - can.y
+            if (dx * dx + dy * dy < FUEL_RADIUS * FUEL_RADIUS) {
+                can.collected = true
+                nitro = min(maxNitro, nitro + ModeRules.NITRO_REFILL)
+                spawnCoinSparkle(can.x, can.y)
+                popups.add(
+                    Popup(
+                        Loc.pick("نیترو +${ModeRules.NITRO_REFILL.toInt()}", "Nitro +${ModeRules.NITRO_REFILL.toInt()}"),
+                        can.x, can.y - 0.35f, 1.1f, 1.1f, 0xFF9BE7FF.toInt()
+                    )
+                )
+                listener?.onFuelPickup(ModeRules.NITRO_REFILL.toInt())
+            }
+        }
+    }
+
+    private fun buildNitroCans(): List<NitroCan> {
+        val out = ArrayList<NitroCan>(14)
+        if (!modeConfig.nitroEnabled) return out
+        var x = 96f
+        while (x < 2360f) {
+            var best = x
+            var bestSlope = abs(terrain.slopeAt(x))
+            var probe = x
+            while (probe < x + 10f && probe < 2360f) {
+                val slope = abs(terrain.slopeAt(probe))
+                if (slope < bestSlope && slope < 0.32f) {
+                    best = probe
+                    bestSlope = slope
+                }
+                probe += 0.75f
+            }
+            out.add(NitroCan(best, terrain.surfaceY(best) - 0.85f))
+            x += 136f
         }
         return out
     }
@@ -554,9 +639,10 @@ class GameWorld(
                 }
                 if (hit) {
                     coin.collected = true
-                    pickupCoins += 1
-                    runCoins += 1
-                    listener?.onCoinCollected(1)
+                    val gain = max(1, kotlin.math.round(1f * modeConfig.rewardMultiplier).toInt())
+                    pickupCoins += gain
+                    runCoins += gain
+                    listener?.onCoinCollected(gain)
                     spawnCoinSparkle(coin.x, coin.y)
                     popups.add(Popup(Loc.pick("+۱", "+1"), coin.x, coin.y - 0.28f, 0.85f, 0.85f, 0xFFFFC857.toInt()))
                 }
@@ -608,9 +694,10 @@ class GameWorld(
 
     private fun awardCoins(amount: Int, x: Float, y: Float, label: String, color: Int) {
         if (amount <= 0) return
-        bonusCoins += amount
-        runCoins += amount
-        listener?.onCoinCollected(amount)
+        val scaled = max(1, kotlin.math.round(amount * modeConfig.rewardMultiplier).toInt())
+        bonusCoins += scaled
+        runCoins += scaled
+        listener?.onCoinCollected(scaled)
         popups.add(Popup(label, x, y, 1.25f, 1.25f, color))
     }
 

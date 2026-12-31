@@ -14,7 +14,8 @@ enum class CrashCause {
     NONE,
     ROOF,
     FLIP,
-    FUEL
+    FUEL,
+    TIME
 }
 
 /**
@@ -162,7 +163,8 @@ class Car(
     var crashed = false
         private set
     var crashCause = CrashCause.NONE
-        private set
+    /** Nitro/temporary torque multiplier (1 = off). Purely scales engine torque. */
+    var boost: Float = 1f
     var airborneTime = 0f
         private set
     private var flipTime = 0f
@@ -208,6 +210,7 @@ class Car(
         frontGrounded = false
         crashed = false
         crashCause = CrashCause.NONE
+        boost = 1f
         airborneTime = 0f
         flipTime = 0f
         safeX = startX
@@ -235,6 +238,7 @@ class Car(
         shifting = false
         crashed = false
         crashCause = CrashCause.NONE
+        boost = 1f
         flipTime = 0f
         airborneTime = 0f
         rearGrounded = false
@@ -272,7 +276,7 @@ class Car(
             terrain.seed,
             terrain.biome.ordinal,
             terrain.biome.grip * terrain.weatherGrip,
-            engineScale * gearboxScale,
+            engineScale * gearboxScale * boost,
             gripScale,
             suspensionScale,
             profile.mass,
@@ -373,7 +377,7 @@ class Car(
         // Brake pedal overrides the engine, like a real driver left-foot braking.
         val engineTorque = if (!shifting) {
             Controls.torqueFor(
-                ENGINE_TORQUE * engineScale * gearboxScale * gearFactor * torqueFactor *
+                ENGINE_TORQUE * engineScale * gearboxScale * boost * gearFactor * torqueFactor *
                     (1f - brake * 0.85f),
                 throttle
             )
@@ -754,6 +758,7 @@ class Car(
         frontGrounded = false
         crashed = false
         crashCause = CrashCause.NONE
+        boost = 1f
         airborneTime = 0f
         flipTime = 0f
         rearLoad = 0f

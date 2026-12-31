@@ -8,6 +8,8 @@ import com.qoder.climbcar.game.CarCosmetics
 import com.qoder.climbcar.game.CarProfile
 import com.qoder.climbcar.game.Cosmetics
 import com.qoder.climbcar.game.DriverCosmetics
+import com.qoder.climbcar.game.GameMode
+import com.qoder.climbcar.game.Weekly
 import com.qoder.climbcar.game.Daily
 import com.qoder.climbcar.game.DailyChallenge
 import com.qoder.climbcar.game.DailySnapshot
@@ -113,6 +115,13 @@ class ProgressStore(context: Context) {
             persist()
         }
 
+    var selectedMode: GameMode
+        get() = GameMode.byId(data.selectedMode)
+        set(value) {
+            data.selectedMode = value.id
+            persist()
+        }
+
     var selectedBiome: Biome
         get() = Biome.values().firstOrNull { it.id == data.selectedBiome } ?: Biome.MEADOW
         set(value) {
@@ -156,6 +165,58 @@ class ProgressStore(context: Context) {
     }
 
     fun isBiomeUnlocked(biome: Biome): Boolean = data.bestDistance >= biome.unlockDistance
+
+    fun stageStarsFor(biome: Biome): Int = (data.stageStars[biome.id] ?: 0).coerceIn(0, 5)
+
+    /** Records the best star tier reached for a biome; monotonic, never lowers. */
+    fun recordStageStars(biome: Biome, stars: Int) {
+        val next = stars.coerceIn(0, 5)
+        if (next <= stageStarsFor(biome)) return
+        data.stageStars[biome.id] = next
+        persist()
+    }
+
+    fun recordCupTrophy() {
+        data.cupTrophies += 1
+        persist()
+    }
+
+    val cupTrophies: Int get() = data.cupTrophies
+
+    fun weeklySnapshot(epochDay: Long = Daily.todayEpochDay()): DailySnapshot {
+        val challenge = Weekly.of(epochDay)
+        return if (data.weeklyWeek == challenge.day) {
+            DailySnapshot(challenge, data.weeklyBest, data.weeklyClaimed)
+        } else {
+            DailySnapshot(challenge, 0f, false)
+        }
+    }
+
+    fun recordWeeklyRun(
+        epochDay: Long,
+        distance: Float,
+        runCoins: Int,
+        airTime: Float,
+        topSpeedKmh: Float
+    ): DailyChallenge? {
+        val challenge = Weekly.of(epochDay)
+        if (data.weeklyWeek != challenge.day) {
+            data.weeklyWeek = challenge.day
+            data.weeklyBest = 0f
+            data.weeklyClaimed = false
+        }
+        val value = challenge.progressOf(distance, runCoins, airTime, topSpeedKmh)
+        data.weeklyBest = max(data.weeklyBest, value)
+        var rewardClaimed: DailyChallenge? = null
+        if (!data.weeklyClaimed && data.weeklyBest >= challenge.target) {
+            data.weeklyClaimed = true
+            data.coins += challenge.reward
+            data.totalCoinsEarned += challenge.reward
+            rewardClaimed = challenge
+        }
+        persist()
+        return rewardClaimed
+    }
 
     private fun upgradeKey(carId: String, part: UpgradePart): String = "$carId:${part.id}"
 
@@ -452,6 +513,12 @@ class ProgressStore(context: Context) {
         data.upgrades = fresh.upgrades
         data.cosmetics = fresh.cosmetics
         data.driverCosmetics = fresh.driverCosmetics
+        data.selectedMode = fresh.selectedMode
+        data.stageStars = fresh.stageStars
+        data.cupTrophies = fresh.cupTrophies
+        data.weeklyWeek = fresh.weeklyWeek
+        data.weeklyBest = fresh.weeklyBest
+        data.weeklyClaimed = fresh.weeklyClaimed
         persist()
     }
 

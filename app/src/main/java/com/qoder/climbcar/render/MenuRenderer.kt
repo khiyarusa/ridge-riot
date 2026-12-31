@@ -16,6 +16,9 @@ import com.qoder.climbcar.game.CarCosmetics
 import com.qoder.climbcar.game.CarProfile
 import com.qoder.climbcar.game.Cosmetics
 import com.qoder.climbcar.game.DriverCosmetics
+import com.qoder.climbcar.game.GameMode
+import com.qoder.climbcar.game.ModeRules
+import com.qoder.climbcar.game.Weekly
 import com.qoder.climbcar.game.DecalStyle
 import com.qoder.climbcar.game.HelmetStyle
 import com.qoder.climbcar.game.OutfitStyle
@@ -45,7 +48,7 @@ enum class MenuTab(val label: String) {
     CUSTOMIZE("تزیین")
 }
 
-class MenuData(
+data class MenuData(
     val tab: MenuTab,
     val biome: Biome,
     val profile: CarProfile,
@@ -69,7 +72,10 @@ class MenuData(
     val english: Boolean = false,
     val tuning: Tuning = Tuning(),
     val cosmetics: CarCosmetics = CarCosmetics(),
-    val driverCosmetics: DriverCosmetics = DriverCosmetics()
+    val driverCosmetics: DriverCosmetics = DriverCosmetics(),
+    val mode: GameMode = GameMode.ENDLESS,
+    val weekly: DailySnapshot? = null,
+    val stageStars: Int = 0
 )
 
 /**
@@ -563,6 +569,77 @@ class MenuRenderer {
         }
         drawHomeDriver(canvas, data, layout.homeProfile, height, time)
         drawDailyPill(canvas, data, layout.homeDaily, height, time)
+        drawModePill(canvas, data, layout.modePill, height, time)
+    }
+
+    private fun drawModePill(canvas: Canvas, data: MenuData, r: RectF, height: Float, time: Float) {
+        val accent = when (data.mode) {
+            GameMode.COIN_RUSH -> GOLD
+            GameMode.SURVIVAL -> CORAL
+            GameMode.CUP -> 0xFFFFD180.toInt()
+            GameMode.FUEL_NITRO -> 0xFF9BE7FF.toInt()
+            GameMode.STAGE -> MINT
+            else -> 0xFFCFE4F1.toInt()
+        }
+        drawGlass(canvas, r, r.height() * 0.34f, accent, height)
+        val pulse = 0.5f + 0.5f * sin(time * 2.2f + data.mode.ordinal)
+        fill.color = withAlpha(accent, 0x30)
+        val iconR = r.height() * 0.32f
+        canvas.drawCircle(r.right - iconR - r.height() * 0.18f, r.centerY(), iconR + pulse * 2f, fill)
+        fill.color = accent
+        val cx = r.right - iconR - r.height() * 0.18f
+        val cy = r.centerY()
+        // Small mode glyphs: coin, cup, nitro drop, flag.
+        when (data.mode) {
+            GameMode.COIN_RUSH -> {
+                canvas.drawCircle(cx, cy, iconR * 0.55f, fill)
+                fill.color = 0xFF10202B.toInt()
+                textBold.textAlign = Paint.Align.CENTER
+                textBold.textSize = iconR * 0.85f
+                canvas.drawText("$", cx, cy + iconR * 0.28f, textBold)
+            }
+            GameMode.CUP -> {
+                rect.set(cx - iconR * 0.55f, cy - iconR * 0.65f, cx + iconR * 0.55f, cy + iconR * 0.15f)
+                canvas.drawRoundRect(rect, iconR * 0.16f, iconR * 0.16f, fill)
+                canvas.drawRect(cx - iconR * 0.18f, cy + iconR * 0.10f, cx + iconR * 0.18f, cy + iconR * 0.52f, fill)
+                canvas.drawRect(cx - iconR * 0.50f, cy + iconR * 0.48f, cx + iconR * 0.50f, cy + iconR * 0.74f, fill)
+            }
+            GameMode.FUEL_NITRO -> {
+                tempPath.reset()
+                tempPath.moveTo(cx, cy - iconR * 0.75f)
+                tempPath.quadTo(cx + iconR * 0.70f, cy + iconR * 0.10f, cx, cy + iconR * 0.72f)
+                tempPath.quadTo(cx - iconR * 0.70f, cy + iconR * 0.10f, cx, cy - iconR * 0.75f)
+                tempPath.close()
+                canvas.drawPath(tempPath, fill)
+            }
+            else -> {
+                canvas.drawCircle(cx, cy - iconR * 0.45f, iconR * 0.28f, fill)
+                rect.set(cx - iconR * 0.52f, cy - iconR * 0.10f, cx + iconR * 0.52f, cy + iconR * 0.62f)
+                canvas.drawRoundRect(rect, iconR * 0.30f, iconR * 0.30f, fill)
+            }
+        }
+        val textRight = cx - iconR - r.height() * 0.12f
+        val textLeft = r.left + r.height() * 0.12f
+        textBold.textAlign = Paint.Align.RIGHT
+        textBold.textSize = r.height() * 0.28f
+        textBold.color = accent
+        val label = Loc.pick(data.mode.label, data.mode.labelEn)
+        fitFa(textBold, label, textRight - textLeft, textBold.textSize, r.height() * 0.18f)
+        canvas.drawText(Fa.text(label), textRight, r.top + r.height() * 0.42f, textBold)
+        val config = ModeRules.config(data.mode)
+        text.textAlign = Paint.Align.RIGHT
+        text.textSize = r.height() * 0.18f
+        text.color = 0xCCCFE4F1.toInt()
+        val sub = if (data.mode == GameMode.WEEKLY && data.weekly != null) {
+            "${data.weekly.challenge.title} • ${data.weekly.challenge.formatValue(data.weekly.best)}"
+        } else if (data.mode == GameMode.STAGE) {
+            Loc.pick(
+                "ستاره این محیط: ${data.stageStars} از ۵ • بزن برای عوض کردن حالت",
+                "Biome stars: ${data.stageStars} of 5 • tap to change mode"
+            )
+        } else Loc.pick(config.description, config.descriptionEn)
+        fitFa(text, sub, textRight - textLeft, text.textSize, r.height() * 0.125f)
+        canvas.drawText(Fa.text(sub), textRight, r.top + r.height() * 0.74f, text)
     }
 
     /** Compact daily challenge pill beside the play button; rebuilds the old card. */
