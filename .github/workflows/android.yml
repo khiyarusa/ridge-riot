@@ -63,7 +63,7 @@ jobs:
           "$ANDROID_HOME/build-tools/34.0.0/aapt2" dump permissions "$APK" > permissions.txt
           "$ANDROID_HOME/build-tools/34.0.0/aapt2" dump packagename "$APK" > package.txt
           python3 - <<'PY'
-          import glob, os, sys
+          import glob, os, re, sys
           audio = sum(os.path.getsize(p) for p in glob.glob('app/src/main/res/raw/*'))
           fonts = sum(os.path.getsize(p) for p in glob.glob('app/src/main/assets/fonts/*.ttf'))
           print(f'audio_bytes={audio} fonts_bytes={fonts}')
@@ -83,7 +83,16 @@ jobs:
           print(f'package={package}')
           if package != 'com.qoder.climbcar':
               print('FAIL package id changed'); ok = False
-          perms = [p.strip() for p in open('permissions.txt') if p.strip()]
+          perms = []
+          for line in open('permissions.txt'):
+              line = line.strip()
+              if not line or line.startswith('package:'):
+                  continue
+              m = re.match(r"uses-permission:\s*name='([^']+)'", line)
+              if not m:
+                  print(f'FAIL unparsed permissions line {line!r}'); ok = False
+                  continue
+              perms.append(m.group(1))
           print('permissions=' + ','.join(perms))
           allowed = {'android.permission.VIBRATE'}
           if set(perms) - allowed:
