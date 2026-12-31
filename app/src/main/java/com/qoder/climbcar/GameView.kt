@@ -946,7 +946,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 val layout = UiLayout.game(width.toFloat(), height.toFloat())
-                if (layout.pause.contains(event.x, event.y)) {
+                if (expanded(layout.pause, height.toFloat(), height * 0.014f).contains(event.x, event.y)) {
                     pauseRun()
                 } else {
                     assignPedal(event.getPointerId(0), event.getX(0), event.getY(0))
@@ -1252,8 +1252,8 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         }
     }
 
-    private fun expanded(pedal: RectF, heightF: Float): RectF {
-        val pad = heightF * 0.026f
+    private fun expanded(pedal: RectF, heightF: Float, padOverride: Float = -1f): RectF {
+        val pad = if (padOverride >= 0f) padOverride else heightF * 0.026f
         return RectF(pedal.left - pad, pedal.top - pad, pedal.right + pad, pedal.bottom + pad)
     }
 

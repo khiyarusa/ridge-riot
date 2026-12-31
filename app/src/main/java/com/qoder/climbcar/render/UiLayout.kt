@@ -265,16 +265,16 @@ object UiLayout {
 
     fun game(width: Float, height: Float): GameLayout {
         val margin = height * 0.030f
-        val pauseSize = height * 0.088f
+        val pauseSize = height * 0.094f
         val pause = RectF(margin, margin, margin + pauseSize, margin + pauseSize)
 
         val speedFuel = RectF(
             pause.right + height * 0.014f,
             margin,
-            pause.right + height * 0.014f + minOf(height * 0.300f, width * 0.235f),
+            pause.right + height * 0.014f + minOf(height * 0.305f, width * 0.240f),
             margin + pauseSize
         )
-        val distanceW = minOf(height * 0.290f, width * 0.225f)
+        val distanceW = minOf(height * 0.295f, width * 0.230f)
         val distance = RectF(width - margin - distanceW, margin, width - margin, margin + pauseSize)
 
         val panelWidth = minOf(width * 0.42f, height * 0.98f)

@@ -1002,7 +1002,7 @@ class MenuRenderer {
         val stageRight = width - margin
         val stageTop = height * 0.140f
         val stageBottom = layout.garageCards[0].top - height * 0.018f
-        val stageCx = (stageLeft + stageRight) / 2f
+        val stageCx = (stageLeft + stageRight) / 2f - height * 0.055f
         val platformY = stageBottom - height * 0.042f
         val scale = min((stageBottom - stageTop) * 0.62f, (stageRight - stageLeft) * 0.36f)
         val profile = data.profile

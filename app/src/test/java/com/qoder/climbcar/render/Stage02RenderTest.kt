@@ -190,4 +190,103 @@ class Stage02RenderTest {
         assertTrue("live menu frame $liveMs ms", liveMs > 0.0 && liveMs < 300.0)
         assertTrue("game frame $gameMs ms", gameMs > 0.0 && gameMs < 250.0)
     }
+
+    private fun regionPixels(bitmap: Bitmap, left: Int, top: Int, right: Int, bottom: Int): IntArray {
+        val w = right - left
+        val h = bottom - top
+        val out = IntArray(w * h)
+        bitmap.getPixels(out, 0, w, left, top, w, h)
+        return out
+    }
+
+    private fun changedPixels(a: IntArray, b: IntArray): Int {
+        var changed = 0
+        for (i in a.indices) {
+            val ca = a[i]
+            val cb = b[i]
+            val dr = kotlin.math.abs(((ca shr 16) and 0xFF) - ((cb shr 16) and 0xFF))
+            val dg = kotlin.math.abs(((ca shr 8) and 0xFF) - ((cb shr 8) and 0xFF))
+            val db = kotlin.math.abs((ca and 0xFF) - (cb and 0xFF))
+            if (dr + dg + db > 24) changed++
+        }
+        return changed
+    }
+
+    @Test
+    fun airControlChipExistsOnlyWhileAirborne() {
+        Loc.setLocale("fa")
+        Fonts.load(context)
+        val w = 1280
+        val h = 720
+        val world = GameWorld(Terrain(2024, Biome.MEADOW), CarProfile.MIDNIGHT)
+        world.startRun()
+        repeat(180) { world.update(1f / 120f, 0.8f, 0f, 18f, 8f) }
+        val layout = UiLayout.game(w.toFloat(), h.toFloat())
+        val left = (layout.speedFuel.right + 4f).toInt()
+        val right = (layout.distance.left - 4f).toInt()
+        val top = layout.pause.top.toInt()
+        val bottom = layout.pause.bottom.toInt()
+
+        fun drawAndGrab(): IntArray {
+            val frame = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val c = Canvas(frame)
+            c.drawColor(0xFF000000.toInt())
+            GameRenderer().draw(c, world, w.toFloat(), h.toFloat(), 0.8f, 0f, 8.4f, null, null, QualityLevel.HIGH)
+            return regionPixels(frame, left, top, right, bottom)
+        }
+
+        val groundedA = drawAndGrab()
+        val groundedB = drawAndGrab()
+        assertEquals("same frame should be deterministic", 0, changedPixels(groundedA, groundedB))
+
+        // Freeze the world clock/camera and flip only the airborne flag by
+        // teleporting the car just above its current spot; any change in the top
+        // gap is the air-control chip appearing.
+        world.car.teleport(world.car.x, world.car.y - 0.6f, 0.12f, 10f, -1f)
+        repeat(16) { world.update(1f / 120f, 0f, 0f, 18f, 8f) }
+        assertTrue("expected an airborne frame", world.car.isAirborne && world.airTime > 0.12f)
+        val airborne = drawAndGrab()
+        val chipDelta = changedPixels(groundedB, airborne)
+
+        assertTrue("air chip change=$chipDelta should stand out", chipDelta > 1500)
+    }
+
+    /**
+     * Weak-phone target preset (LOW) at 800x480.  Still host software Skia, not a
+     * device/emulator number, but it exercises the exact low-end art path and
+     * frame budget (21 ms target) that old phones will run.
+     */
+    @Test
+    fun weakPhoneLowPresetHostReference() {
+        Loc.setLocale("fa")
+        Fonts.load(context)
+        val w = 800
+        val h = 480
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val menu = MenuRenderer()
+        val game = GameRenderer()
+        val world = GameWorld(Terrain(2024, Biome.MEADOW), CarProfile.CORAL)
+        world.startRun()
+        repeat(180) { world.update(1f / 120f, 0.8f, 0f, 18f, 8f) }
+        val data = menuData(Biome.MEADOW, QualityLevel.LOW, false)
+        val attract = GameWorld(Terrain(2024, Biome.MEADOW), CarProfile.CORAL, data.tuning)
+        attract.startRun()
+        repeat(180) { attract.update(1f / 120f, 0.72f, 0f, 18f, 8f) }
+        repeat(4) { menu.draw(canvas, data, w.toFloat(), h.toFloat(), 3f + it * 0.1f, attract) }
+        repeat(4) { game.draw(canvas, world, w.toFloat(), h.toFloat(), 0.8f, 0f, 8.4f, null, null, QualityLevel.LOW) }
+
+        val frames = 24
+        var start = System.nanoTime()
+        repeat(frames) { menu.draw(canvas, data, w.toFloat(), h.toFloat(), 4f + it * 0.1f, attract) }
+        val menuMs = (System.nanoTime() - start) / 1_000_000.0 / frames
+
+        start = System.nanoTime()
+        repeat(frames) { game.draw(canvas, world, w.toFloat(), h.toFloat(), 0.8f, 0f, 8.4f, null, null, QualityLevel.LOW) }
+        val gameMs = (System.nanoTime() - start) / 1_000_000.0 / frames
+
+        println("RENDER_BENCH weak_phone_low_host_software 800x480 menu_ms_per_frame=%.3f game_ms_per_frame=%.3f".format(menuMs, gameMs))
+        assertTrue("LOW menu frame $menuMs ms", menuMs > 0.0 && menuMs < 200.0)
+        assertTrue("LOW game frame $gameMs ms", gameMs > 0.0 && gameMs < 200.0)
+    }
 }

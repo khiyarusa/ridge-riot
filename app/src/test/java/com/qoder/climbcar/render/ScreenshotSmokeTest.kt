@@ -235,13 +235,30 @@ class ScreenshotSmokeTest {
         }
     }
 
+    private fun countDiff(a: Bitmap, b: Bitmap): Int {
+        val pa = IntArray(a.width * a.height)
+        val pb = IntArray(b.width * b.height)
+        a.getPixels(pa, 0, a.width, 0, 0, a.width, a.height)
+        b.getPixels(pb, 0, b.width, 0, 0, b.width, b.height)
+        var changed = 0
+        for (i in pa.indices) {
+            val ca = pa[i]
+            val cb = pb[i]
+            val dr = kotlin.math.abs(((ca shr 16) and 0xFF) - ((cb shr 16) and 0xFF))
+            val dg = kotlin.math.abs(((ca shr 8) and 0xFF) - ((cb shr 8) and 0xFF))
+            val db = kotlin.math.abs((ca and 0xFF) - (cb and 0xFF))
+            if (dr + dg + db > 24) changed++
+        }
+        return changed
+    }
+
     @Test
     fun rendersGifFramesForMenuGarageGameplay() {
         val outDir = File(System.getProperty("ridge.gif.dir") ?: "build/gif-frames")
         val w = 640
         val h = 360
-        val frames = 14
-        // Menu and garage: 14 frames of the live attract world + animated UI.
+        val frames = 20
+        // Menu and garage: 20 frames of the live attract world + animated UI.
         for (locale in listOf("fa", "en")) {
             val english = locale == "en"
             val data = menuData(MenuTab.HOME, english)
@@ -252,6 +269,10 @@ class ScreenshotSmokeTest {
             val garage = MenuRenderer()
             val garageData = menuData(MenuTab.GARAGE, english)
             val garageWorld = attractWorld(garageData, 3.0f)
+            var menuFirst: Bitmap? = null
+            var menuLast: Bitmap? = null
+            var garageFirst: Bitmap? = null
+            var garageLast: Bitmap? = null
             for (f in 0 until frames) {
                 val t = f / 10f
                 for (step in 0 until 2) {
@@ -262,13 +283,25 @@ class ScreenshotSmokeTest {
                         garageWorld.update(1f / 20f, 0.68f, 0f, 18f, 8f)
                     }
                 }
-                render(locale, w, h) { canvas ->
+                val menuShot = render(locale, w, h) { canvas ->
                     menu.draw(canvas, data, w.toFloat(), h.toFloat(), 3.0f + t, world)
-                }.let { saveFrame(it.bitmap, File(menuDir, "%02d.png".format(f))) }
-                render(locale, w, h) { canvas ->
+                }.bitmap
+                if (f == 0) menuFirst = menuShot else if (f == frames - 1) menuLast = menuShot
+                saveFrame(menuShot, File(menuDir, "%02d.png".format(f)))
+                val garageShot = render(locale, w, h) { canvas ->
                     garage.draw(canvas, garageData, w.toFloat(), h.toFloat(), 3.4f + t, garageWorld)
-                }.let { saveFrame(it.bitmap, File(garageDir, "%02d.png".format(f))) }
+                }.bitmap
+                if (f == 0) garageFirst = garageShot else if (f == frames - 1) garageLast = garageShot
+                saveFrame(garageShot, File(garageDir, "%02d.png".format(f)))
             }
+            assertTrue(
+                "$locale menu gif is static",
+                countDiff(menuFirst!!, menuLast!!) > 8_000
+            )
+            assertTrue(
+                "$locale garage gif is static",
+                countDiff(garageFirst!!, garageLast!!) > 8_000
+            )
 
             // Gameplay: driven run with live physics, dust, parallax and HUD.
             val runWorld = GameWorld(Terrain(2024, Biome.MEADOW), CarProfile.MIDNIGHT, data.tuning)
@@ -278,22 +311,30 @@ class ScreenshotSmokeTest {
             }
             val game = GameRenderer()
             val runDir = File(outDir, "$locale-gameplay")
+            var gameFirst: Bitmap? = null
+            var gameLast: Bitmap? = null
             for (f in 0 until frames) {
                 for (step in 0 until 2) {
                     if (runWorld.state == GameState.RUNNING) {
                         runWorld.update(1f / 20f, 0.82f + 0.06f * kotlin.math.sin(f * 0.4f), 0f, 18f, 8f)
                     }
                 }
-                render(locale, w, h) { canvas ->
+                val gameShot = render(locale, w, h) { canvas ->
                     game.draw(
                         canvas, runWorld, w.toFloat(), h.toFloat(), 0.82f, 0f, 8.4f,
                         null, null, QualityLevel.HIGH
                     )
-                }.let { saveFrame(it.bitmap, File(runDir, "%02d.png".format(f))) }
+                }.bitmap
+                if (f == 0) gameFirst = gameShot else if (f == frames - 1) gameLast = gameShot
+                saveFrame(gameShot, File(runDir, "%02d.png".format(f)))
             }
+            assertTrue(
+                "$locale gameplay gif is static",
+                countDiff(gameFirst!!, gameLast!!) > 8_000
+            )
         }
-        assertTrue("gif frames missing", File(outDir, "fa-menu/13.png").isFile())
-        assertTrue("gif frames missing", File(outDir, "en-gameplay/13.png").isFile())
+        assertTrue("gif frames missing", File(outDir, "fa-menu/${frames - 1}.png").isFile())
+        assertTrue("gif frames missing", File(outDir, "en-gameplay/${frames - 1}.png").isFile())
     }
 
     private fun saveFrame(bitmap: Bitmap, file: File) {

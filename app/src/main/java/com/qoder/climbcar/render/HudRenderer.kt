@@ -243,9 +243,9 @@ class HudRenderer {
             )
         )
         textBold.textAlign = Paint.Align.RIGHT
-        textBold.textSize = pillH * 0.22f
+        textBold.textSize = pillH * 0.24f
         textBold.color = if (low) accent else 0xCCE8F2F8.toInt()
-        fitText(textBold, fuelText, (barRight - barLeft), pillH * 0.22f, pillH * 0.15f)
+        fitText(textBold, fuelText, (barRight - barLeft), pillH * 0.24f, pillH * 0.16f)
         canvas.drawText(fuelText, barRight, r.centerY() - pillH * 0.06f, textBold)
     }
 
@@ -277,9 +277,9 @@ class HudRenderer {
             )
         )
         textBold.textAlign = Paint.Align.RIGHT
-        textBold.textSize = r.height() * 0.22f
+        textBold.textSize = r.height() * 0.25f
         textBold.color = 0xCCFFD180.toInt()
-        fitText(textBold, recordText, r.width() - pad * 2f - height * 0.006f, r.height() * 0.22f, r.height() * 0.15f)
+        fitText(textBold, recordText, r.width() - pad * 2f - height * 0.006f, r.height() * 0.25f, r.height() * 0.16f)
         canvas.drawText(recordText, contentRight, r.top + r.height() * 0.69f, textBold)
 
         val barLeft = r.left + pad
