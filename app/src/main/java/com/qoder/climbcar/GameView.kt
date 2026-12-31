@@ -31,6 +31,7 @@ import com.qoder.climbcar.game.GameState
 import com.qoder.climbcar.game.GameWorld
 import com.qoder.climbcar.game.PlayerStats
 import com.qoder.climbcar.game.Terrain
+import com.qoder.climbcar.game.Tuning
 import com.qoder.climbcar.render.Fa
 import com.qoder.climbcar.render.Fonts
 import com.qoder.climbcar.render.GameRenderer
@@ -233,6 +234,12 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             showNotice(text, 3.4f)
             sound.playUnlock()
             haptics.tick(26L, 150)
+        }
+
+        override fun onFuelPickup(amount: Int) {
+            showNotice(Loc.pick("سوخت +${Fa.number(amount)}", "Fuel +${Fa.number(amount)}"), 1.6f)
+            sound.playCoin()
+            haptics.tick(8L, 60)
         }
 
         override fun onMilestone(meters: Int, coins: Int) {
@@ -607,7 +614,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
 
     private fun startGame() {
         val terrain = Terrain(seed = 2024 + selectedBiome.seedOffset, biome = selectedBiome)
-        val newWorld = GameWorld(terrain, selectedCar)
+        val newWorld = GameWorld(terrain, selectedCar, store.tuningFor(selectedCar.id))
         newWorld.setBest(store.bestDistance)
         newWorld.listener = listener
         newWorld.particleScale = quality.particleScale

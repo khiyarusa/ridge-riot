@@ -29,7 +29,9 @@ data class SaveData(
     var dailyDay: Long = Long.MIN_VALUE,
     var dailyBest: Float = 0f,
     var dailyClaimed: Boolean = false,
-    var locale: String = "fa"
+    var locale: String = "fa",
+    /** carId:partId -> level (0..4); absent keys are level 0 (backward compatible). */
+    var upgrades: MutableMap<String, Int> = mutableMapOf()
 )
 
 /**
@@ -67,6 +69,10 @@ object SaveCodec {
         entries["daily_best"] = data.dailyBest.toString()
         entries["daily_claimed"] = data.dailyClaimed.toString()
         entries["locale"] = data.locale
+        entries["upgrades"] = data.upgrades.entries
+            .filter { it.value > 0 }
+            .sortedBy { it.key }
+            .joinToString(",") { "${it.key}:${it.value}" }
         val body = buildString {
             append(MAGIC).append('\n')
             for ((k, v) in entries) {
@@ -119,7 +125,14 @@ object SaveCodec {
                 dailyDay = map["daily_day"]?.toLong() ?: Long.MIN_VALUE,
                 dailyBest = map["daily_best"]?.toFloat() ?: 0f,
                 dailyClaimed = map["daily_claimed"]?.toBooleanStrictOrNull() ?: false,
-                locale = map["locale"]?.takeIf { it == "en" || it == "fa" } ?: "fa"
+                locale = map["locale"]?.takeIf { it == "en" || it == "fa" } ?: "fa",
+                upgrades = csv(map["upgrades"]).mapNotNull { entry ->
+                    val at = entry.lastIndexOf(':')
+                    if (at <= 0) return@mapNotNull null
+                    val key = entry.substring(0, at)
+                    val level = entry.substring(at + 1).toIntOrNull()?.coerceIn(0, 4) ?: return@mapNotNull null
+                    if (level <= 0) null else key to level
+                }.toMap().toMutableMap()
             )
         } catch (_: Exception) {
             null

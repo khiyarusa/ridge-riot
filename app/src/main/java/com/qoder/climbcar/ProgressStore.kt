@@ -9,6 +9,8 @@ import com.qoder.climbcar.game.Daily
 import com.qoder.climbcar.game.DailyChallenge
 import com.qoder.climbcar.game.DailySnapshot
 import com.qoder.climbcar.game.PlayerStats
+import com.qoder.climbcar.game.Tuning
+import com.qoder.climbcar.game.UpgradePart
 import com.qoder.climbcar.save.SaveData
 import com.qoder.climbcar.save.SaveFiles
 import com.qoder.climbcar.save.SaveMigration
@@ -149,6 +151,29 @@ class ProgressStore(context: Context) {
     }
 
     fun isBiomeUnlocked(biome: Biome): Boolean = data.bestDistance >= biome.unlockDistance
+
+    private fun upgradeKey(carId: String, part: UpgradePart): String = "$carId:${part.id}"
+
+    fun upgradeLevel(carId: String, part: UpgradePart): Int =
+        (data.upgrades[upgradeKey(carId, part)] ?: 0).coerceIn(0, part.maxLevel)
+
+    fun upgradesFor(carId: String): Map<UpgradePart, Int> =
+        UpgradePart.values().associateWith { upgradeLevel(carId, it) }
+
+    fun tuningFor(carId: String): Tuning = Tuning.from(upgradesFor(carId))
+
+    /** Buys one upgrade level for a car; returns true only when coins were spent. */
+    fun purchaseUpgrade(carId: String, part: UpgradePart): Boolean {
+        val level = upgradeLevel(carId, part)
+        if (level >= part.maxLevel) return false
+        if (!isCarOwned(carId)) return false
+        val cost = part.costFor(level)
+        if (data.coins < cost) return false
+        data.coins -= cost
+        data.upgrades[upgradeKey(carId, part)] = level + 1
+        persist()
+        return true
+    }
 
     var tutorialSeen: Boolean
         get() = data.tutorialSeen

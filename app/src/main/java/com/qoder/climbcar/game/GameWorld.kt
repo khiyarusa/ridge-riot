@@ -41,6 +41,11 @@ class Coin(val x: Float, val y: Float, val phase: Float) {
     var collected = false
 }
 
+/** Jerry-can fuel pickup placed along the course; refills the tank on contact. */
+class FuelCan(val x: Float, val y: Float) {
+    var collected = false
+}
+
 /** A short tyre smear on the ground; life fades from 12 s down to zero. */
 class TrackMark(
     val x: Float,
@@ -58,6 +63,7 @@ interface GameListener {
     fun onCrash(distance: Float, coins: Int, newRecord: Boolean) {}
     fun onGoalCompleted(coins: Int) {}
     fun onMilestone(meters: Int, coins: Int) {}
+    fun onFuelPickup(amount: Int) {}
 }
 
 /**
@@ -65,7 +71,8 @@ interface GameListener {
  */
 class GameWorld(
     val terrain: Terrain = Terrain(),
-    val profile: CarProfile = CarProfile.CORAL
+    val profile: CarProfile = CarProfile.CORAL,
+    val tuning: Tuning = Tuning()
 ) {
 
     companion object {
@@ -76,10 +83,18 @@ class GameWorld(
         const val KIND_SPARK = 2
         const val KIND_GOLD = 3
         const val COIN_RADIUS = 1.35f
+        const val FUEL_RADIUS = 1.55f
+        const val FUEL_CAN_REFILL = 42f
         const val TWO_PI = 6.2831855f
     }
 
-    var car = Car(terrain, START_X, profile.engineScale, profile.gripScale, profile)
+    var car = Car(
+        terrain, START_X,
+        profile.engineScale * tuning.engineScale,
+        profile.gripScale * tuning.gripScale,
+        profile,
+        profile.suspensionScale * tuning.suspensionScale
+    )
         private set
     @Volatile
     var cratesBroken = 0
@@ -147,6 +162,10 @@ class GameWorld(
     @Volatile
     var lastMilestone = 0
         private set
+    /** Fuel tank level, 0..maxFuel. Empty tank ends the run. */
+    var fuel = tuning.fuelCapacity
+        private set
+    val maxFuel: Float = tuning.fuelCapacity
 
     /** Graphics preset hook: emission counts and the particle ceiling scale with it. */
     var particleScale = 1f
@@ -163,6 +182,7 @@ class GameWorld(
         Coin(spot.x, spot.y, (index * 0.618f) % 1f)
     }
     val crates: List<Terrain.Destructible> get() = terrain.destructibles
+    val fuelCans: List<FuelCan> = buildFuelCans()
 
     val particles = ArrayList<Particle>()
     val popups = ArrayList<Popup>()
@@ -192,7 +212,9 @@ class GameWorld(
     fun startRun() {
         car.reset(START_X)
         for (coin in coins) coin.collected = false
+        for (can in fuelCans) can.collected = false
         for (crate in terrain.destructibles) crate.alive = true
+        fuel = maxFuel
         cratesBroken = 0
         distance = 0f
         runCoins = 0
@@ -271,6 +293,7 @@ class GameWorld(
 
         val stepGas = gas.coerceIn(0f, 1f).takeIf { state == GameState.RUNNING } ?: 0f
         val stepBrake = brake.coerceIn(0f, 1f).takeIf { state == GameState.RUNNING } ?: 0f
+        if (state == GameState.RUNNING) burnFuel(dt, stepGas)
         accumulator += dt
         var guard = 0
         while (accumulator >= STEP && guard < 30) {
@@ -289,11 +312,11 @@ class GameWorld(
         if (state == GameState.RUNNING) {
             distance = max(distance, car.x - START_X)
             handleGoals()
-            if (car.crashed) {
+            if (car.crashed || fuel <= 0f) {
                 state = GameState.CRASHED
                 crashAt = elapsed
-                crashCause = car.crashCause
-                shake = 1f
+                crashCause = if (car.crashed) car.crashCause else CrashCause.FUEL
+                shake = if (car.crashed) 1f else 0.35f
                 newRecord = distance > bestDistance
                 bestDistance = max(bestDistance, distance)
                 spawnCrashBurst()
@@ -317,6 +340,7 @@ class GameWorld(
         if (state != GameState.RUNNING) return
 
         collectCoins()
+        collectFuelCans()
         collectCrates()
 
         topSpeedKmh = max(topSpeedKmh, car.speedKmh)
@@ -328,6 +352,53 @@ class GameWorld(
         if (wasAirborne && !car.isAirborne && !car.crashed) {
             handleLanding()
         }
+    }
+
+    private fun burnFuel(dt: Float, gas: Float) {
+        if (fuel <= 0f) return
+        val rpmFactor = 0.55f + 0.65f * ((car.rpm - DriveMath.IDLE_RPM) /
+            (DriveMath.REDLINE_RPM - DriveMath.IDLE_RPM)).coerceIn(0f, 1f)
+        val load = 0.45f + gas * 2.45f * rpmFactor + (car.speed / 30f).coerceIn(0f, 1f) * 0.35f
+        fuel = (fuel - load * tuning.fuelBurn * dt).coerceAtLeast(0f)
+    }
+
+    /** Test hook: drains fuel deterministically without touching the tank cap. */
+    fun drainFuelForTest(amount: Float) {
+        fuel = (fuel - amount.coerceAtLeast(0f)).coerceIn(0f, maxFuel)
+    }
+
+    private fun collectFuelCans() {
+        for (i in fuelCans.indices) {
+            val can = fuelCans[i]
+            if (can.collected) continue
+            val dx = car.x - can.x
+            if (dx > FUEL_RADIUS) continue
+            if (dx < -FUEL_RADIUS) continue
+            val dy = (car.y - 0.1f) - can.y
+            if (dx * dx + dy * dy < FUEL_RADIUS * FUEL_RADIUS) {
+                can.collected = true
+                fuel = min(maxFuel, fuel + FUEL_CAN_REFILL)
+                spawnCoinSparkle(can.x, can.y)
+                popups.add(
+                    Popup(
+                        Loc.pick("سوخت +${FUEL_CAN_REFILL.toInt()}", "Fuel +${FUEL_CAN_REFILL.toInt()}"),
+                        can.x, can.y - 0.35f, 1.1f, 1.1f, 0xFF7CFFB2.toInt()
+                    )
+                )
+                listener?.onFuelPickup(FUEL_CAN_REFILL.toInt())
+            }
+        }
+    }
+
+    private fun buildFuelCans(): List<FuelCan> {
+        val out = ArrayList<FuelCan>(8)
+        var x = 122f
+        while (x < 1120f) {
+            // Keep cans off steep ramp lips; place near flat run-out sections.
+            out.add(FuelCan(x, terrain.surfaceY(x) - 0.85f))
+            x += 148f
+        }
+        return out
     }
 
     /** Roadside crates shatter on contact and pay a single coin each per run. */

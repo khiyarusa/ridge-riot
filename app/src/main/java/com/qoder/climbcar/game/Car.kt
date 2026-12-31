@@ -12,7 +12,8 @@ import kotlin.math.sqrt
 enum class CrashCause {
     NONE,
     ROOF,
-    FLIP
+    FLIP,
+    FUEL
 }
 
 /**
@@ -31,7 +32,8 @@ class Car(
     startX: Float = 4f,
     val engineScale: Float = 1f,
     val gripScale: Float = 1f,
-    val profile: CarProfile = CarProfile.CORAL
+    val profile: CarProfile = CarProfile.CORAL,
+    val suspensionScale: Float = profile.suspensionScale
 ) {
 
     companion object {
@@ -296,8 +298,8 @@ class Car(
             val share = if (isRear) profile.rearDriveShare else profile.frontDriveShare
             var omega = if (isRear) wheelOmegaRear else wheelOmegaFront
             val surface = terrain.surfaceKindAt(wheelX)
-            val suspensionK = SUSPENSION_K * profile.suspensionScale
-            val suspensionC = SUSPENSION_C * profile.suspensionScale
+            val suspensionK = SUSPENSION_K * suspensionScale
+            val suspensionC = SUSPENSION_C * suspensionScale
 
             if (penetration > 0f) {
                 grounded = true
@@ -317,7 +319,7 @@ class Car(
                 val normalVelocity = pointVx * nx + pointVy * ny
                 val spring = suspensionK * penetration +
                     if (penetration > BUMP_STOP_TRAVEL) {
-                        BUMP_STOP_K * profile.suspensionScale * (penetration - BUMP_STOP_TRAVEL)
+                        BUMP_STOP_K * suspensionScale * (penetration - BUMP_STOP_TRAVEL)
                     } else {
                         0f
                     }
