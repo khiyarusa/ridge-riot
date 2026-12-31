@@ -82,8 +82,8 @@ class MenuRenderer {
         val PANEL = 0xD90A141E.toInt()
 
         val TIPS = arrayOf(
-            "تو هوا هیچ فرمانی نداری؛ فقط زاویه و سرعتت مهمه.",
-            "قبل از رمپ گاز رو محکم بده؛ تو هوا فقط دعا کن.",
+            "تو هوا گاز دماغه را بالا و ترمز پایین می‌آورد؛ زاویه فرود را تنظیم کن.",
+            "گاز زیاد روی شیب = چرخش چرخ و کم شدن چسبندگی؛ تا می‌تونی آروم بکش.",
             "گاز و ترمز دو اسلایدرن؛ مقدار کم رو نگه دار، ول نکن.",
             "ترمز روی شن و برف دیر می‌گیره؛ زودتر بکوب روش.",
             "دنده خودکاره، ولی RPM رو ببین؛ تو دور درست گاز بده.",
@@ -804,17 +804,27 @@ class MenuRenderer {
         )
         canvas.drawRect(scene, fill)
         fill.shader = null
-        fill.color = biome.sunColor
         val sunPulse = 0.5f + 0.5f * sin(time * 1.4f + biome.seedOffset)
-        fill.color = withAlpha(biome.sunColor, (110 + sunPulse * 90).toInt())
+        val postSun = RadialGradient(
+            scene.right - scene.width() * 0.26f,
+            scene.top + scene.height() * 0.28f,
+            scene.height() * 0.42f,
+            intArrayOf(withAlpha(biome.sunColor, (150 + sunPulse * 60).toInt()), withAlpha(biome.sunColor, 50), 0x00000000),
+            floatArrayOf(0f, 0.45f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        fill.shader = postSun
         canvas.drawCircle(
             scene.right - scene.width() * 0.26f,
             scene.top + scene.height() * 0.28f,
-            scene.height() * (0.17f + sunPulse * 0.03f),
+            scene.height() * 0.42f,
             fill
         )
+        fill.shader = null
         fill.color = biome.sunColor
-        canvas.drawCircle(scene.right - scene.width() * 0.26f, scene.top + scene.height() * 0.28f, scene.height() * 0.115f, fill)
+        canvas.drawCircle(scene.right - scene.width() * 0.26f, scene.top + scene.height() * 0.28f, scene.height() * 0.095f, fill)
+        fill.color = 0x88FFFFFF.toInt()
+        canvas.drawCircle(scene.right - scene.width() * 0.29f, scene.top + scene.height() * 0.25f, scene.height() * 0.026f, fill)
         // Drifting cloud puffs inside the postcard.
         val cloudShift = ((time * 0.06f + biome.seedOffset * 0.13f) % 1.4f) - 0.2f
         fill.color = 0xCCFFFFFF.toInt()
@@ -842,16 +852,35 @@ class MenuRenderer {
         tempPath.lineTo(scene.right, scene.bottom)
         tempPath.close()
         canvas.drawPath(tempPath, fill)
-        fill.color = biome.grass
+        fill.shader = LinearGradient(
+            0f, scene.bottom - scene.height() * 0.24f, 0f, scene.bottom,
+            intArrayOf(biome.grassLight, biome.grass, biome.grassDark),
+            floatArrayOf(0f, 0.42f, 1f),
+            Shader.TileMode.CLAMP
+        )
         rect.set(scene.left, scene.bottom - scene.height() * 0.24f, scene.right, scene.bottom)
         canvas.drawRect(rect, fill)
-        fill.color = biome.grassLight
-        rect.set(scene.left, scene.bottom - scene.height() * 0.24f, scene.right, scene.bottom - scene.height() * 0.17f)
-        canvas.drawRect(rect, fill)
+        fill.shader = null
+        // Textured grass ticks across the miniature meadow.
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeCap = Paint.Cap.ROUND
+        stroke.strokeWidth = max(1f, scene.height() * 0.006f)
+        for (g in 0 until 12) {
+            val gx = scene.left + (g + 0.35f) * scene.width() / 12f
+            val gy = scene.bottom - scene.height() * (0.13f + (g % 3) * 0.025f)
+            val sway = sin(time * 2.1f + g * 1.3f) * scene.height() * 0.012f
+            stroke.color = withAlpha(biome.grassDark, 150)
+            canvas.drawLine(gx, gy, gx + sway, gy - scene.height() * 0.08f, stroke)
+        }
         // A tiny car racing across the postcard road keeps every biome tile alive.
         val travel = ((time * 0.32f + biome.seedOffset * 0.07f) % 1.6f) - 0.3f
         val carX = scene.left + scene.width() * travel
         val carY = scene.bottom - scene.height() * 0.17f - sunPulse * scene.height() * 0.008f
+        fill.color = 0x66000000
+        canvas.drawOval(
+            carX - scene.width() * 0.10f, carY - scene.height() * 0.005f,
+            carX + scene.width() * 0.10f, carY + scene.height() * 0.050f, fill
+        )
         fill.color = biome.soilLow
         canvas.drawRoundRect(
             carX - scene.width() * 0.085f, carY - scene.height() * 0.075f,
@@ -922,68 +951,215 @@ class MenuRenderer {
         height: Float,
         time: Float
     ) {
+        // Deep workshop showroom wall with a cold top and warm floor bounce.
         fill.shader = LinearGradient(
             0f, 0f, 0f, height,
-            intArrayOf(0xFF0B1520.toInt(), 0xFF12212D.toInt(), 0xFF071018.toInt()),
-            floatArrayOf(0f, 0.55f, 1f),
+            intArrayOf(0xFF0A131C.toInt(), 0xFF16252F.toInt(), 0xFF0B141C.toInt(), 0xFF050A0E.toInt()),
+            floatArrayOf(0f, 0.42f, 0.68f, 1f),
             Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, 0f, width, height, fill)
         fill.shader = null
 
-        // Back wall panels and shelf lines.
-        stroke.style = Paint.Style.STROKE
-        stroke.strokeWidth = max(1f, height * 0.0014f)
-        stroke.color = 0x14FFFFFF
-        val panelStep = width / 9f
+        // Corrugated steel wall panels with alternating light/shadow ribs.
+        val panelStep = width / 22f
         var px = 0f
+        var idx = 0
         while (px <= width) {
-            canvas.drawLine(px, height * 0.10f, px, height * 0.72f, stroke)
+            fill.color = if (idx % 2 == 0) 0x0EFFFFFF else 0x12000000
+            canvas.drawRect(px, height * 0.06f, px + panelStep * 0.5f, height * 0.66f, fill)
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeWidth = max(1f, height * 0.0014f)
+            stroke.color = 0x16FFFFFF
+            canvas.drawLine(px, height * 0.06f, px, height * 0.66f, stroke)
             px += panelStep
+            idx++
         }
-        canvas.drawLine(0f, height * 0.30f, width, height * 0.30f, stroke)
-        canvas.drawLine(0f, height * 0.54f, width, height * 0.54f, stroke)
+        // Horizontal girts and rivet rows.
+        stroke.strokeWidth = max(1f, height * 0.0016f)
+        stroke.color = 0x12000000
+        for (g in 1..3) {
+            val gy = height * (0.14f + g * 0.13f)
+            canvas.drawLine(0f, gy, width, gy, stroke)
+        }
+        fill.color = 0x1AFFFFFF
+        var rx = height * 0.02f
+        while (rx < width) {
+            canvas.drawCircle(rx, height * 0.14f, height * 0.0022f, fill)
+            rx += height * 0.045f
+        }
 
-        // Overhead showroom light cones.
-        val beam = RadialGradient(
-            width * 0.58f, height * 0.28f, height * 0.62f,
-            intArrayOf(withAlpha(data.profile.bodyLight, 0x38), withAlpha(data.profile.body, 0x14), 0x00000000),
-            floatArrayOf(0f, 0.5f, 1f),
-            Shader.TileMode.CLAMP
-        )
-        fill.shader = beam
-        canvas.drawRect(0f, 0f, width, height * 0.82f, fill)
-        fill.shader = null
-        val sweep = 0.5f + 0.5f * sin(time * 0.7f)
-        val beamX = width * (0.52f + 0.06f * sin(time * 0.35f))
-        fill.color = withAlpha(data.profile.bodyLight, (10 + sweep * 8).toInt())
-        tempPath.reset()
-        tempPath.moveTo(beamX, 0f)
-        tempPath.lineTo(width * 0.94f, height * 0.78f)
-        tempPath.lineTo(width * 0.22f, height * 0.78f)
-        tempPath.close()
-        canvas.drawPath(tempPath, fill)
+        // Ceiling trusses and hanging work lamps.
+        stroke.strokeWidth = max(2f, height * 0.004f)
+        stroke.color = 0xAA050B10.toInt()
+        canvas.drawLine(0f, height * 0.06f, width, height * 0.06f, stroke)
+        for (i in -3..3) {
+            canvas.drawLine(width * 0.5f + i * width * 0.09f, 0f, width * 0.5f + i * width * 0.14f, height * 0.10f, stroke)
+        }
+        for (lamp in 0..2) {
+            val lx = width * (0.24f + lamp * 0.26f)
+            val ly = height * (0.082f + (lamp % 2) * 0.018f)
+            stroke.strokeWidth = max(1.5f, height * 0.002f)
+            stroke.color = 0xFF0A1016.toInt()
+            canvas.drawLine(lx, height * 0.06f, lx, ly, stroke)
+            fill.color = 0xFF1A232C.toInt()
+            rect.set(lx - height * 0.032f, ly, lx + height * 0.032f, ly + height * 0.020f)
+            canvas.drawRoundRect(rect, height * 0.008f, height * 0.008f, fill)
+            val glow = RadialGradient(
+                lx, ly + height * 0.03f, height * 0.22f,
+                intArrayOf(0x66FFE4B0, 0x22FFD590, 0x00000000),
+                floatArrayOf(0f, 0.42f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            fill.shader = glow
+            canvas.drawCircle(lx, ly + height * 0.03f, height * 0.22f, fill)
+            fill.shader = null
+            fill.color = 0xFFFFF0C8.toInt()
+            rect.set(lx - height * 0.022f, ly + height * 0.004f, lx + height * 0.022f, ly + height * 0.016f)
+            canvas.drawRoundRect(rect, height * 0.005f, height * 0.005f, fill)
+        }
 
-        // Polished floor with perspective lines and reflection.
-        val floorTop = height * 0.66f
+        // Workshop windows with dusk sky and ridge silhouettes; warm light spills in.
+        for (win in 0..1) {
+            val wl = width * (0.075f + win * 0.14f)
+            val wr = wl + width * 0.115f
+            val wt = height * 0.16f
+            val wb = height * 0.42f
+            fill.shader = LinearGradient(
+                0f, wt, 0f, wb,
+                intArrayOf(0xFF223B55.toInt(), 0xFF6E7F86.toInt(), 0xFFE8B57A.toInt()),
+                null,
+                Shader.TileMode.CLAMP
+            )
+            rect.set(wl, wt, wr, wb)
+            canvas.drawRoundRect(rect, height * 0.010f, height * 0.010f, fill)
+            fill.shader = null
+            // Distant ridge inside the window.
+            tempPath.reset()
+            tempPath.moveTo(wl, wb)
+            tempPath.lineTo(wl + (wr - wl) * 0.25f, wb - height * 0.075f)
+            tempPath.lineTo(wl + (wr - wl) * 0.55f, wb - height * 0.030f)
+            tempPath.lineTo(wl + (wr - wl) * 0.80f, wb - height * 0.085f)
+            tempPath.lineTo(wr, wb - height * 0.040f)
+            tempPath.lineTo(wr, wb)
+            tempPath.close()
+            fill.color = 0xCC314559.toInt()
+            canvas.drawPath(tempPath, fill)
+            // Mullions.
+            stroke.strokeWidth = max(2f, height * 0.0045f)
+            stroke.color = 0xFF0B1118.toInt()
+            canvas.drawRect(wl, wt, wr, wb, stroke)
+            val midX = (wl + wr) / 2f
+            canvas.drawLine(midX, wt, midX, wb, stroke)
+            canvas.drawLine(wl, (wt + wb) / 2f, wr, (wt + wb) / 2f, stroke)
+            // Volumetric light shaft angling to the floor.
+            val sway = sin(time * 0.35f + win) * width * 0.008f
+            tempPath.reset()
+            tempPath.moveTo(wl + width * 0.01f, wb)
+            tempPath.lineTo(wr, wb)
+            tempPath.lineTo(wr + width * 0.16f + sway, height * 0.78f)
+            tempPath.lineTo(wl + width * 0.07f + sway, height * 0.78f)
+            tempPath.close()
+            fill.shader = LinearGradient(
+                0f, wb, 0f, height * 0.78f,
+                intArrayOf(0x26FFE0A8, 0x14FFD794, 0x00FFD794),
+                null,
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawPath(tempPath, fill)
+            fill.shader = null
+        }
+
+        // Tool wall / tyre rack on the far right, behind the upgrade column.
+        val rackLeft = width * 0.86f
+        val rackRight = width * 0.985f
+        fill.color = 0xCC0A1219.toInt()
+        rect.set(rackLeft, height * 0.16f, rackRight, height * 0.60f)
+        canvas.drawRoundRect(rect, height * 0.012f, height * 0.012f, fill)
+        stroke.strokeWidth = max(1.2f, height * 0.0016f)
+        stroke.color = 0x22FFFFFF
+        for (row in 0..6) {
+            val gy = height * (0.18f + row * 0.06f)
+            canvas.drawLine(rackLeft + height * 0.01f, gy, rackRight - height * 0.01f, gy, stroke)
+        }
+        // Stacked tyres silhouette.
+        for (t in 0..2) {
+            val ty = height * (0.50f - t * 0.055f)
+            fill.color = 0xFF161C23.toInt()
+            rect.set(rackLeft + height * 0.025f, ty, rackRight - height * 0.025f, ty + height * 0.050f)
+            canvas.drawRoundRect(rect, height * 0.020f, height * 0.020f, fill)
+            stroke.strokeWidth = max(1.4f, height * 0.002f)
+            stroke.color = 0x33FFFFFF
+            for (r in 0..4) {
+                val lx = rackLeft + height * (0.035f + r * 0.016f)
+                canvas.drawLine(lx, ty + height * 0.006f, lx + height * 0.008f, ty + height * 0.044f, stroke)
+            }
+        }
+        // Pegboard tools (wrenches) above the tyres.
+        stroke.strokeWidth = max(2f, height * 0.0032f)
+        stroke.color = 0xFF9AA6B2.toInt()
+        for (tool in 0..3) {
+            val tx = rackLeft + height * (0.035f + tool * 0.028f)
+            val ty = height * (0.23f + (tool % 2) * 0.035f)
+            canvas.drawLine(tx, ty, tx + height * 0.008f, ty + height * 0.085f, stroke)
+            canvas.drawCircle(tx, ty, height * 0.010f, stroke)
+        }
+
+        // Polished epoxy floor with perspective seams and reflections.
+        val floorTop = height * 0.64f
         fill.shader = LinearGradient(
             0f, floorTop, 0f, height,
-            intArrayOf(0xFF142430.toInt(), 0xFF0A141C.toInt()),
-            null,
+            intArrayOf(0xFF1B2B36.toInt(), 0xFF101B24.toInt(), 0xFF060C11.toInt()),
+            floatArrayOf(0f, 0.45f, 1f),
             Shader.TileMode.CLAMP
         )
         canvas.drawRect(0f, floorTop, width, height, fill)
         fill.shader = null
+        // Warm window reflections streaking across the floor.
+        for (win in 0..1) {
+            val x = width * (0.10f + win * 0.14f)
+            fill.shader = LinearGradient(
+                x, floorTop, x + width * 0.10f, height,
+                intArrayOf(0x1FFFDFA6, 0x0AFFD28A, 0x00FFD28A),
+                null,
+                Shader.TileMode.CLAMP
+            )
+            tempPath.reset()
+            tempPath.moveTo(x, floorTop)
+            tempPath.lineTo(x + width * 0.10f, floorTop)
+            tempPath.lineTo(x + width * 0.19f, height)
+            tempPath.lineTo(x + width * 0.02f, height)
+            tempPath.close()
+            canvas.drawPath(tempPath, fill)
+            fill.shader = null
+        }
         stroke.strokeWidth = max(1f, height * 0.0016f)
-        stroke.color = withAlpha(data.profile.bodyLight, 0x26)
+        stroke.color = withAlpha(data.profile.bodyLight, 0x30)
         canvas.drawLine(0f, floorTop, width, floorTop, stroke)
-        for (i in -4..4) {
-            val x = width * 0.58f + i * width * 0.13f
+        for (i in -6..6) {
+            val tx = width * 0.58f + i * width * 0.14f
+            stroke.strokeWidth = max(1f, height * 0.0012f)
             stroke.color = 0x10FFFFFF
-            canvas.drawLine(width * 0.58f + i * width * 0.025f, floorTop, x, height, stroke)
+            canvas.drawLine(width * 0.58f + i * width * 0.030f, floorTop, tx, height, stroke)
+        }
+        // Floor sheen pools under the three ceiling lamps.
+        for (lamp in 0..2) {
+            val lx = width * (0.24f + lamp * 0.26f)
+            fill.shader = RadialGradient(
+                lx, height * 0.76f, height * 0.22f,
+                intArrayOf(0x1AFFE4B0, 0x08FFD590, 0x00000000),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.save()
+            canvas.translate(lx, height * 0.76f)
+            canvas.scale(1f, 0.30f)
+            canvas.drawCircle(0f, 0f, height * 0.22f, fill)
+            canvas.restore()
+            fill.shader = null
         }
         fill.color = withAlpha(data.profile.body, 0x18)
-        rect.set(width * 0.36f, floorTop, width * 0.80f, height)
+        rect.set(width * 0.32f, floorTop, width * 0.82f, height)
         canvas.drawRect(rect, fill)
     }
 
@@ -1005,7 +1181,7 @@ class MenuRenderer {
         val stageBottom = layout.garageCards[0].top - height * 0.018f
         val stageCx = (stageLeft + stageRight) / 2f - height * 0.055f
         val platformY = stageBottom - height * 0.042f
-        val scale = min((stageBottom - stageTop) * 0.62f, (stageRight - stageLeft) * 0.36f)
+        val scale = min((stageBottom - stageTop) * 0.72f, (stageRight - stageLeft) * 0.41f)
         val profile = data.profile
 
         // Floating showroom dust specks in the light cone.
@@ -1083,6 +1259,36 @@ class MenuRenderer {
             tuning = data.tuning
         )
         canvas.restore()
+
+        // Installed-upgrade callout badges floating beside the stage: each pip
+        // matches the real physical tuning passed to the car renderer.
+        val badgeR = height * 0.030f
+        val badgeGap = height * 0.090f
+        for (part in UpgradePart.values()) {
+            val level = data.tuning.level(part)
+            val accent = when (part) {
+                UpgradePart.ENGINE -> CORAL
+                UpgradePart.TIRES -> 0xFF2AA198.toInt()
+                UpgradePart.SUSPENSION -> GOLD
+                UpgradePart.FUEL -> MINT
+            }
+            val bx = stageLeft + height * 0.055f + part.ordinal * badgeGap
+            val by = stageTop + height * 0.040f
+            fill.shader = null
+            fill.color = withAlpha(accent, 0x2E)
+            canvas.drawCircle(bx, by, badgeR, fill)
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeWidth = max(1.4f, height * 0.0018f)
+            stroke.color = withAlpha(accent, 0xAA)
+            canvas.drawCircle(bx, by, badgeR, stroke)
+            drawUpgradeGlyph(canvas, part, bx, by, badgeR * 0.52f, accent, height)
+            // Level pips in a tiny arc below each badge.
+            for (l in 0 until part.maxLevel) {
+                val px = bx + (l - (part.maxLevel - 1) * 0.5f) * height * 0.0135f
+                fill.color = if (l < level) accent else 0x33FFFFFF
+                canvas.drawCircle(px, by + badgeR + height * 0.014f, height * 0.0042f, fill)
+            }
+        }
 
         // Moving specular glide across the paintwork.
         val glide = ((time * 0.28f) % 1.6f - 0.3f)
@@ -1944,13 +2150,13 @@ class MenuRenderer {
         ),
         GuidePage(
             kicker = "قدم دوم",
-            title = "تو هوا، فرمان دست تو نیست",
+            title = "تو هوا، گاز دماغه را بالا می‌برد",
             lines = listOf(
-                "وقتی هر چهار چرخ از زمین جدا بشن، کنترل ماشین تمومه.",
-                "گاز و ترمز تو هوا فقط چرخ‌ها رو می‌چرخونن؛ نه ماشین رو.",
+                "گاز میله را عقب می‌برد (دماغه بالا) و ترمز دماغه را پایین می‌آورد.",
+                "قدرت چرخش دقیقاً به درصد اسلایدر بستگی دارد؛ کم یا زیادش کن تا صاف فرود بیایی.",
                 "سرعت و زاویه‌ی لحظه‌ی پرش، مسیر فرود رو تعیین می‌کنن.",
-                "دماغه بالا = سقوط. قبل از رمپ، پاشنه‌ی گاز رو تنظیم کن.",
-                "برای فرود صاف، زاویه رو با چشم بخون، نه با انگشت."
+                "فرود با دماغه یا سقف روی زمین = داغون شدن؛ قبل از رسیدن به زمین زاویه را صاف کن.",
+                "چرخش کامل تو هوا جایزه سکه دارد، ولی سقف اول = پایان دور."
             ),
             diagram = 1
         ),
@@ -2463,25 +2669,40 @@ class MenuRenderer {
         rect.set(r.left + radius * 0.12f, r.top + radius * 0.24f, r.right + radius * 0.12f, r.bottom + radius * 0.26f)
         canvas.drawRoundRect(rect, radius, radius, fill)
 
-        fill.color = 0xD90A141E.toInt()
-        canvas.drawRoundRect(r, radius, radius, fill)
-
+        // Deep glass gradient rather than a flat translucent card.
         fill.shader = LinearGradient(
             0f, r.top, 0f, r.bottom,
-            intArrayOf(0x12FFFFFF, 0x05FFFFFF, 0x00000000),
-            floatArrayOf(0f, 0.45f, 1f),
+            intArrayOf(0xF2101D29.toInt(), 0xE60C1622.toInt(), 0xF00A121B.toInt()),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRoundRect(r, radius, radius, fill)
+        fill.shader = LinearGradient(
+            r.left, r.top, r.right, r.bottom,
+            intArrayOf(0x1CFFFFFF, 0x06FFFFFF, 0x00000000, 0x24000000),
+            floatArrayOf(0f, 0.32f, 0.62f, 1f),
             Shader.TileMode.CLAMP
         )
         canvas.drawRoundRect(r, radius, radius, fill)
         fill.shader = null
 
-        fill.color = withAlpha(accent, 0xCC)
+        // Specular top edge + inner shadow line give the card real thickness.
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeWidth = max(1.2f, height * 0.0016f)
+        stroke.color = 0x22FFFFFF
+        rect.set(r.left + radius * 0.35f, r.top + height * 0.004f, r.right - radius * 0.35f, r.top + height * 0.004f)
+        canvas.drawLine(rect.left, rect.top, rect.right, rect.top, stroke)
+
+        fill.color = withAlpha(accent, 0xE0)
         rect.set(r.right - height * 0.006f, r.top + radius, r.right, r.bottom - radius)
         canvas.drawRoundRect(rect, height * 0.003f, height * 0.003f, fill)
+        fill.color = withAlpha(accent, 0x55)
+        rect.set(r.left + radius * 0.4f, r.bottom - height * 0.0036f, r.right - radius * 0.4f, r.bottom - height * 0.0016f)
+        canvas.drawRoundRect(rect, height * 0.001f, height * 0.001f, fill)
 
         stroke.style = Paint.Style.STROKE
         stroke.strokeWidth = max(1.5f, height * 0.0018f)
-        stroke.color = 0x2EFFFFFF
+        stroke.color = 0x33FFFFFF
         canvas.drawRoundRect(r, radius, radius, stroke)
     }
 

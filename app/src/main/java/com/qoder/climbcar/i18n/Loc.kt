@@ -209,11 +209,11 @@ object Loc {
         "منحنی پدال رو از تنظیمات عوض کن؛ اول عادی رو امتحان کن." to
             "Change the pedal curve in Settings; try Normal first.",
         "قدم دوم" to "Step two",
-        "تو هوا، فرمان دست تو نیست" to "In the air, you are not steering",
-        "وقتی هر چهار چرخ از زمین جدا بشن، کنترل ماشین تمومه." to "Once all four wheels leave the ground, your control is done.",
-        "گاز و ترمز تو هوا فقط چرخ‌ها رو می‌چرخونن؛ نه ماشین رو." to "In the air, throttle and brake only spin the wheels, not the car.",
+        "تو هوا، گاز دماغه را بالا می‌برد" to "In the air, gas pitches the nose up",
+        "گاز میله را عقب می‌برد (دماغه بالا) و ترمز دماغه را پایین می‌آورد." to "Gas rotates the nose up, brake rotates it down; authority follows the slider.",
+        "قدرت چرخش دقیقاً به درصد اسلایدر بستگی دارد؛ کم یا زیادش کن تا صاف فرود بیایی." to "Pitch torque is proportional to slider percent; feather it to level out for landing.",
         "سرعت و زاویه‌ی لحظه‌ی پرش، مسیر فرود رو تعیین می‌کنن." to "Speed and angle at takeoff decide the landing.",
-        "دماغه بالا = سقوط. قبل از رمپ، پاشنه‌ی گاز رو تنظیم کن." to "Nose high = crash. Set your throttle before the ramp.",
+        "فرود با دماغه یا سقف روی زمین = داغون شدن؛ قبل از رسیدن به زمین زاویه را صاف کن." to "Landing nose-first or on the roof wrecks the car; level out before touchdown.",
         "برای فرود صاف، زاویه رو با چشم بخون، نه با انگشت." to "Read the angle for a flat landing with your eyes, not your thumb.",
         "قدم سوم" to "Step three",
         "دنده، دور موتور و چسبندگی" to "Gears, revs and grip",
@@ -253,7 +253,7 @@ object Loc {
         "بازی وایساد، ماشین منتظرته. عجله نکن." to "Game paused, your car is waiting. No rush.",
         "از اول بزن" to "Restart",
         "برو گاراژ" to "Back to garage",
-        "تو هوا فرمان نداری • قبل از پرش زاویه رو صاف کن" to "No steering in the air • level out before the jump",
+        "تو هوا: گاز = دماغه بالا • ترمز = دماغه پایین" to "In the air: gas = nose up • brake = nose down",
         "جایزه این محیط رو گرفتی، برو بعدی!" to "Biome reward claimed. On to the next!",
         "سکه" to "Coins",
         "بهترین پرش" to "Best jump",
@@ -273,14 +273,14 @@ object Loc {
         "بهترین هوا" to "Best air",
         "هدف محیط رو زدی! جایزه‌ش رو گرفتی." to "Biome goal cleared! Reward collected.",
         "دوباره بزن" to "Go again",
-        "نکته: قبل از رمپ زاویه رو صاف کن؛ تو هوا فرمانی نداری، فقط چرخ آزاده." to
-            "Tip: level out before the ramp; you have no steering in the air, just free wheels.",
+        "نکته: تو هوا با گاز دماغه را بالا و با ترمز پایین بیاور؛ فرود صاف جایزه دارد." to
+            "Tip: in the air gas pitches nose-up and brake nose-down; a flat landing pays a bonus.",
         "RIDGE RIOT • نسخه ۱۲٫۰" to "RIDGE RIOT • v12.0",
         "جعبه +۱" to "Crate +1",
 
         // Tips
-        "تو هوا هیچ فرمانی نداری؛ فقط زاویه و سرعتت مهمه." to "No steering in the air; only angle and speed matter.",
-        "قبل از رمپ گاز رو محکم بده؛ تو هوا فقط دعا کن." to "Give it strong throttle before the ramp; in the air you just hope.",
+        "تو هوا گاز دماغه را بالا و ترمز پایین می‌آورد؛ زاویه فرود را تنظیم کن." to "In the air gas pitches nose-up and brake nose-down; set your landing angle.",
+        "گاز زیاد روی شیب = چرخش چرخ و کم شدن چسبندگی؛ تا می‌تونی آروم بکش." to "Too much gas on a climb spins the wheels and loses grip; feather it.",
         "گاز و ترمز دو اسلایدرن؛ مقدار کم رو نگه دار، ول نکن." to "Gas and brake are sliders; hold a small amount and don't let go.",
         "ترمز روی شن و برف دیر می‌گیره؛ زودتر بکوب روش." to "Brakes bite late on sand and snow; get on them earlier.",
         "دنده خودکاره، ولی RPM رو ببین؛ تو دور درست گاز بده." to "Gears are automatic, but watch RPM; feed throttle in the right band.",
@@ -296,7 +296,7 @@ object Loc {
 
         // Coach / notices
         "اسلایدر سبز گاز رو پایین-راست آروم بکش بالا، داداش" to "Slide the green gas slider up a little, mate",
-        "تو هوا فرمان نداری؛ گاز و ترمز فقط چرخ رو می‌چرخونن" to "No steering in the air; throttle and brake only spin the wheels",
-        "زاویه صاف قبل از پرش = فرود نرم. تو هوا کاری دستت نیست." to "Level before the jump = soft landing. You can't fix it mid-air."
+        "تو هوا گاز دماغه را بالا و ترمز پایین می‌آورد؛ آروم تنظیم کن" to "In the air gas pitches nose-up and brake nose-down; feather it",
+        "تو هوا با گاز و ترمز زاویه را تنظیم کن؛ سقف یا دماغه اول = داغون." to "Use gas/brake to adjust air angle; roof or nose first = wrecked."
     )
 }

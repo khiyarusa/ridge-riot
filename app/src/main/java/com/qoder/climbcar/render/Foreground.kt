@@ -85,8 +85,31 @@ class Foreground {
             canvas.restore()
         }
 
-        // Foreground grass blades along both bottom corners, gently swaying.
+        // Low, dark foreground grass scattered along the whole bottom edge adds
+        // depth and slow wind motion without hiding the car.
         stroke.style = Paint.Style.STROKE
+        val scatter = (22 * d).toInt().coerceIn(10, 30)
+        for (i in 0 until scatter) {
+            val seed = hash01(i * 3.13f + 5.7f)
+            val seed2 = hash01(i * 6.41f + 1.9f)
+            val bx = width * (i + seed * 0.8f) / scatter
+            val tall = height * (0.022f + seed2 * 0.040f) * (0.6f + d * 0.35f)
+            val sway = sin(time * 1.15f + bx * 0.012f + seed * 6f) * height * 0.010f
+            stroke.strokeWidth = height * (0.0028f + seed * 0.0030f)
+            val shade = 0.25f + seed2 * 0.25f
+            stroke.color = Color.argb(
+                (90 + seed * 80).toInt(),
+                (18 + shade * 26).toInt(),
+                (42 + shade * 52).toInt(),
+                (16 + shade * 16).toInt()
+            )
+            path.reset()
+            path.moveTo(bx, height + 4f)
+            path.quadTo(bx + sway * 0.4f, height - tall * 0.55f, bx + (seed - 0.5f) * height * 0.02f + sway, height - tall)
+            canvas.drawPath(path, stroke)
+        }
+
+        // Foreground grass blades along both bottom corners, gently swaying.
         val blades = (26 * d).toInt().coerceIn(12, 34)
         for (side in 0..1) {
             for (i in 0 until blades) {
@@ -115,6 +138,13 @@ class Foreground {
                     anchor + lean + sway, height - baseH
                 )
                 canvas.drawPath(path, stroke)
+                // Occasional seed head / wildflower catching the sun.
+                if (i % 5 == 0 && d > 0.65f) {
+                    val fx = anchor + lean + sway
+                    val fy = height - baseH
+                    fill.color = if (i % 10 == 0) 0xCCFFE9A8.toInt() else 0xCCFFF6E4.toInt()
+                    canvas.drawCircle(fx, fy, height * (0.004f + seed * 0.003f), fill)
+                }
             }
         }
     }
@@ -162,6 +192,21 @@ class Foreground {
             stroke.strokeWidth = height * (0.0014f + seed2 * 0.0022f)
             stroke.color = Color.argb((20 + seed * 34).toInt(), 247, 214, 158)
             canvas.drawLine(x, y, x + len, y - len * 0.06f, stroke)
+        }
+
+        // Low scrub and silhouette rocks along the bottom edge.
+        fill.style = Paint.Style.FILL
+        val rocks = (7 * d).toInt().coerceIn(3, 9)
+        for (i in 0 until rocks) {
+            val seed = hash01(i * 4.7f + 9.1f)
+            val seed2 = hash01(i * 8.3f + 2.2f)
+            val rx = ((seed * (width + 160f) - cameraX * 22f % (width + 160f)) + width + 160f) % (width + 160f) - 80f
+            val rw = height * (0.035f + seed2 * 0.055f)
+            val rh = rw * (0.38f + seed * 0.18f)
+            fill.color = Color.argb((120 + seed * 60).toInt(), 48, 34, 24)
+            canvas.drawOval(rx - rw, height - rh, rx + rw, height + rh * 0.7f, fill)
+            fill.color = Color.argb(70, 196, 136, 82)
+            canvas.drawOval(rx - rw * 0.45f, height - rh * 0.95f, rx + rw * 0.55f, height - rh * 0.25f, fill)
         }
 
         // Foreground dune grass silhouettes in both bottom corners.

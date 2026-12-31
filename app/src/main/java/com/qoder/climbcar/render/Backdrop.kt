@@ -14,6 +14,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.max
 import kotlin.math.sin
 
 /**
@@ -37,6 +38,22 @@ class Backdrop {
     private val mesaPath = Path()
     private val path = Path()
     private val rect = RectF()
+    private val cloudLightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = RadialGradient(
+            0f, 0f, 1f,
+            intArrayOf(0xFFFFFFFF.toInt(), 0xE6FFFFFF.toInt(), 0x80FFFFFF.toInt(), 0x1AFFFFFF, 0x00FFFFFF),
+            floatArrayOf(0f, 0.48f, 0.74f, 0.92f, 1f),
+            Shader.TileMode.CLAMP
+        )
+    }
+    private val cloudShadePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = RadialGradient(
+            0f, 0f, 1f,
+            intArrayOf(0xFF9AA3AE.toInt(), 0x99A7A6A8.toInt(), 0x446E7882, 0x006E7882),
+            floatArrayOf(0f, 0.5f, 0.8f, 1f),
+            Shader.TileMode.CLAMP
+        )
+    }
 
     private var skyGradient: LinearGradient? = null
     private var skyKeyBiome: Biome? = null
@@ -84,6 +101,7 @@ class Backdrop {
         if (biome == Biome.DESERT) drawMesas(canvas, palette, width, height, cameraX, detailScale)
         if (biome == Biome.MEADOW) drawTurbines(canvas, palette, width, height, time, cameraX, detailScale)
         drawRidges(canvas, biome, palette, width, height, cameraX, bandCount, detailScale)
+        drawNearVegetation(canvas, biome, palette, width, height, cameraX, detailScale)
         drawHorizonHaze(canvas, biome, palette, width, height, time)
     }
 
@@ -260,15 +278,15 @@ class Backdrop {
         layers: Int,
         detail: Float
     ) {
-        val count = (layers + 1).coerceAtMost(7)
+        val count = (layers + (detail * 2.5f).toInt()).coerceIn(3, 11)
         for (i in 0 until count) {
             val band = i % 3
-            val speed = 0.0024f + band * 0.0011f + i * 0.00013f
+            val speed = 0.0055f + band * 0.0022f + i * 0.0004f
             var x = ((time * speed - cameraX * (0.004f + band * 0.003f) + i * 0.173f) % 1.35f + 1.35f) % 1.35f
-            x = x * width - width * 0.18f
-            val y = height * (0.10f + band * 0.062f + (i % 2) * 0.014f)
-            val scale = height * (0.020f + (i % 3) * 0.007f) * (0.8f + detail * 0.22f)
-            drawCloud(canvas, x, y, scale, palette, 0x9E - band * 0x18, detail)
+            x = x * width - width * 0.20f
+            val y = height * (0.075f + band * 0.070f + (i % 3) * 0.018f)
+            val scale = height * (0.018f + (i % 4) * 0.008f + band * 0.004f) * (0.78f + detail * 0.24f)
+            drawCloud(canvas, x, y, scale, palette, 0xA6 - band * 0x18, detail)
         }
     }
 
@@ -281,24 +299,39 @@ class Backdrop {
         alpha: Int,
         detail: Float
     ) {
-        // Shade first, then the lit crown; this gives the puffs a readable volume.
-        fill.shader = null
-        fill.color = withAlpha(palette.cloudShade, (alpha * 0.55f).toInt())
-        rect.set(x - radius * 1.65f, y + radius * 0.30f, x + radius * 2.05f, y + radius * 0.95f)
-        canvas.drawRoundRect(rect, radius * 0.45f, radius * 0.45f, fill)
-        canvas.drawCircle(x - radius * 0.95f, y + radius * 0.32f, radius * 0.58f, fill)
-        canvas.drawCircle(x + radius * 1.18f, y + radius * 0.28f, radius * 0.66f, fill)
-
-        fill.color = withAlpha(palette.cloudLight, alpha)
-        canvas.drawCircle(x, y, radius, fill)
-        canvas.drawCircle(x + radius * 1.10f, y + radius * 0.16f, radius * 0.76f, fill)
-        canvas.drawCircle(x - radius * 1.08f, y + radius * 0.20f, radius * 0.64f, fill)
-        canvas.drawCircle(x - radius * 0.40f, y - radius * 0.38f, radius * 0.58f, fill)
-        canvas.drawCircle(x + radius * 0.48f, y - radius * 0.32f, radius * 0.50f, fill)
-        if (detail > 1.05f) {
-            fill.color = withAlpha(0xFFFFFFFF.toInt(), (alpha * 0.72f).toInt())
-            canvas.drawCircle(x + radius * 0.10f, y - radius * 0.36f, radius * 0.42f, fill)
+        // Soft radial-gradient puffs layered shade -> body -> sunlit crown give
+        // clouds volumetric, photographic edges instead of hard cartoon circles.
+        fun puff(px: Float, py: Float, pr: Float, light: Boolean, a: Int) {
+            val paint = if (light) cloudLightPaint else cloudShadePaint
+            paint.alpha = a.coerceIn(0, 255)
+            canvas.save()
+            canvas.translate(px, py)
+            canvas.scale(pr, pr)
+            canvas.drawCircle(0f, 0f, 1f, paint)
+            canvas.restore()
         }
+        // Shadowed underside drifting slightly toward the cool lower-left.
+        puff(x - radius * 1.35f, y + radius * 0.34f, radius * 0.92f, false, (alpha * 0.34f).toInt())
+        puff(x - radius * 0.35f, y + radius * 0.44f, radius * 1.30f, false, (alpha * 0.40f).toInt())
+        puff(x + radius * 0.80f, y + radius * 0.40f, radius * 1.22f, false, (alpha * 0.36f).toInt())
+        puff(x + radius * 1.55f, y + radius * 0.28f, radius * 0.72f, false, (alpha * 0.26f).toInt())
+
+        // Main body: several overlapping soft lobes.
+        puff(x - radius * 1.55f, y + radius * 0.14f, radius * 0.62f, true, (alpha * 0.62f).toInt())
+        puff(x - radius * 0.95f, y - radius * 0.02f, radius * 0.95f, true, (alpha * 0.78f).toInt())
+        puff(x + radius * 0.05f, y - radius * 0.18f, radius * 1.22f, true, (alpha * 0.86f).toInt())
+        puff(x + radius * 1.05f, y - radius * 0.02f, radius * 0.96f, true, (alpha * 0.74f).toInt())
+        puff(x + radius * 1.70f, y + radius * 0.16f, radius * 0.58f, true, (alpha * 0.34f).toInt())
+        puff(x - radius * 0.42f, y - radius * 0.44f, radius * 0.74f, true, (alpha * 0.70f).toInt())
+        puff(x + radius * 0.56f, y - radius * 0.40f, radius * 0.66f, true, (alpha * 0.64f).toInt())
+
+        // Sun-kissed rim on the upper-right crown.
+        if (detail > 0.8f) {
+            puff(x + radius * 0.38f, y - radius * 0.50f, radius * 0.46f, true, (alpha * 0.78f).toInt())
+            puff(x + radius * 0.95f, y - radius * 0.28f, radius * 0.32f, true, (alpha * 0.36f).toInt())
+        }
+        // Low wispy tail trailing off to the left.
+        puff(x - radius * 2.05f, y + radius * 0.26f, radius * 0.34f, true, (alpha * 0.30f).toInt())
     }
 
     private fun drawBirds(
@@ -452,9 +485,9 @@ class Backdrop {
             val depth = layer.toFloat() / (layers - 1).coerceAtLeast(1).toFloat()
             // Stronger near-layer parallax turns the ride into real depth instead
             // of a flat painted wall.
-            val parallax = cameraX * (0.008f + depth * 0.055f)
+            val parallax = cameraX * (0.010f + depth * 0.075f)
             val baseY = horizon - height * (0.145f - depth * 0.150f)
-            val amplitude = height * (0.155f - depth * 0.055f)
+            val amplitude = height * (0.170f - depth * 0.058f)
             val frequency = 0.72f + depth * 1.05f
             val phase = biome.seedOffset * 0.13f + layer * 2.37f
             val color = Atmosphere.ridgeColor(palette, layer, layers)
@@ -471,13 +504,22 @@ class Backdrop {
                     0.33f * sin(wx * frequency) +
                     0.18f * sin(wx * frequency * 2.17f + 1.4f) +
                     0.09f * sin(wx * frequency * 4.61f + 3.1f)
-                val peak = if (layer >= 1) {
+                val peak = if (layer >= 1 || depth < 0.35f) {
                     val p = abs(sin(wx * frequency * 0.53f + 0.8f))
-                    (1f - p) * (1f - p) * 0.38f * detail.coerceIn(0.7f, 1.2f)
+                    val p2 = abs(sin(wx * frequency * 0.91f + 2.1f))
+                    val p3 = abs(sin(wx * frequency * 1.57f + 4.3f))
+                    val scale = if (layer == 0) 0.72f else 0.50f
+                    ((1f - p) * (1f - p) * scale + (1f - p2) * (1f - p2) * 0.20f +
+                        (1f - p3) * (1f - p3) * 0.09f) * detail.coerceIn(0.7f, 1.2f)
                 } else {
                     0f
                 }
-                val y = baseY - (rolling + peak) * amplitude
+                // Fine crag detail only on the near layers.
+                val crag = if (depth > 0.55f) {
+                    (sin(wx * frequency * 7.3f + layer) * 0.5f + sin(wx * frequency * 11.9f) * 0.28f) *
+                        amplitude * 0.055f * detail
+                } else 0f
+                val y = baseY - (rolling + peak) * amplitude + crag
                 if (first) {
                     ridgePath.moveTo(px, y)
                     ridgeTopPath.moveTo(px, y)
@@ -492,21 +534,107 @@ class Backdrop {
             ridgePath.lineTo(-20f, height)
             ridgePath.close()
 
-            fill.shader = null
-            fill.color = color
+            // Atmospheric gradient: sun-warmed crest fading into cool valley haze.
+            val topColor = Atmosphere.mix(color, palette.cloudLight, 0.10f + (1f - depth) * 0.10f)
+            val bottomColor = Atmosphere.mix(color, palette.haze, 0.34f - depth * 0.12f)
+            fill.shader = LinearGradient(
+                0f, baseY - amplitude * 1.25f, 0f, horizon + height * 0.12f,
+                intArrayOf(topColor, color, bottomColor),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
             canvas.drawPath(ridgePath, fill)
+            fill.shader = null
 
             // A thin lit edge separates each band from the one behind it.
             stroke.style = Paint.Style.STROKE
-            stroke.strokeWidth = (height * (0.0022f + depth * 0.0018f)).coerceAtLeast(1.2f)
-            stroke.color = withAlpha(Atmosphere.ridgeRim(palette, layer, layers), (26 + depth * 52).toInt())
+            stroke.strokeWidth = (height * (0.0018f + depth * 0.0016f)).coerceAtLeast(1.0f)
+            stroke.color = withAlpha(Atmosphere.ridgeRim(palette, layer, layers), (14 + depth * 44).toInt())
             canvas.drawPath(ridgeTopPath, stroke)
 
-            // Snow line on the high peaks of the snow course.
-            if (biome == Biome.SNOW && layer >= layers - 2) {
+            // Snow line on the high peaks of the snow course and pale rock caps on
+            // the farthest meadow range keep the horizon from reading as flat hills.
+            if (biome == Biome.SNOW && layer >= layers - 3) {
                 stroke.strokeWidth = height * (0.007f + depth * 0.005f)
                 stroke.color = withAlpha(0xFFFFFFFF.toInt(), (70 + depth * 90).toInt())
                 canvas.drawPath(ridgeTopPath, stroke)
+            }
+        }
+    }
+
+    /** Mid-distance tree line / scrub / pines between the far ridges and the play field. */
+    private fun drawNearVegetation(
+        canvas: Canvas,
+        biome: Biome,
+        palette: SkyPalette,
+        width: Float,
+        height: Float,
+        cameraX: Float,
+        detail: Float
+    ) {
+        val horizon = height * Atmosphere.horizonFraction(biome)
+        val count = (12 + (detail * 8f).toInt()).coerceIn(8, 22)
+        val baseColor = Atmosphere.darken(Atmosphere.mix(palette.ridgeNear, palette.haze, 0.28f), 0.10f)
+        val litColor = Atmosphere.lighten(baseColor, 0.18f)
+        val span = width * 1.55f
+        fill.shader = null
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeCap = Paint.Cap.ROUND
+        for (i in 0 until count) {
+            val seed = hash01(i * 3.71f + biome.seedOffset * 0.17f + 1.3f)
+            val seed2 = hash01(i * 7.13f + 4.9f)
+            var x = ((seed * span - cameraX * height * 0.115f * (0.75f + seed2 * 0.5f)) % span + span) % span
+            x -= width * 0.25f
+            if (x < -height * 0.15f || x > width + height * 0.15f) continue
+            val baseY = horizon + height * (0.010f + seed2 * 0.030f)
+            val h = height * (0.045f + seed2 * 0.085f) * (0.7f + detail * 0.25f)
+            when (biome) {
+                Biome.MEADOW -> {
+                    stroke.strokeWidth = max(1.5f, h * 0.075f)
+                    stroke.color = withAlpha(Atmosphere.darken(baseColor, 0.28f), 220)
+                    canvas.drawLine(x, baseY, x, baseY - h * 0.55f, stroke)
+                    fill.color = withAlpha(baseColor, 215)
+                    canvas.drawCircle(x, baseY - h * 0.68f, h * 0.34f, fill)
+                    canvas.drawCircle(x - h * 0.22f, baseY - h * 0.52f, h * 0.26f, fill)
+                    canvas.drawCircle(x + h * 0.24f, baseY - h * 0.55f, h * 0.28f, fill)
+                    fill.color = withAlpha(litColor, 170)
+                    canvas.drawCircle(x + h * 0.12f, baseY - h * 0.78f, h * 0.18f, fill)
+                }
+                Biome.DESERT -> {
+                    // Yucca / mesquite silhouettes: sparse radial spikes.
+                    stroke.strokeWidth = max(1.2f, h * 0.045f)
+                    for (k in 0 until 5) {
+                        val a = -2.7f + k * 0.42f + seed * 0.2f
+                        stroke.color = withAlpha(if (k % 2 == 0) baseColor else litColor, 190)
+                        canvas.drawLine(
+                            x, baseY,
+                            x + kotlin.math.cos(a) * h * 0.55f,
+                            baseY + kotlin.math.sin(a) * h * 0.55f,
+                            stroke
+                        )
+                    }
+                }
+                Biome.SNOW -> {
+                    // Layered pine triangles.
+                    fill.color = withAlpha(baseColor, 220)
+                    for (tier in 0 until 3) {
+                        val y = baseY - h * (0.18f + tier * 0.26f)
+                        val w = h * (0.34f - tier * 0.075f)
+                        path.reset()
+                        path.moveTo(x, y - h * 0.34f)
+                        path.lineTo(x + w, y + h * 0.08f)
+                        path.lineTo(x - w, y + h * 0.08f)
+                        path.close()
+                        canvas.drawPath(path, fill)
+                    }
+                    fill.color = withAlpha(0xCCFFFFFF.toInt(), 120)
+                    path.reset()
+                    path.moveTo(x, baseY - h * 1.02f)
+                    path.lineTo(x + h * 0.10f, baseY - h * 0.86f)
+                    path.lineTo(x - h * 0.10f, baseY - h * 0.86f)
+                    path.close()
+                    canvas.drawPath(path, fill)
+                }
             }
         }
     }

@@ -84,7 +84,15 @@ class CarArtist {
         strokeCap = Paint.Cap.ROUND
     }
     private val chromeFill = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFD8DEE5.toInt() }
-    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private var shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = RadialGradient(
+            0f, 0f, 1f,
+            intArrayOf(0x8C0A0705.toInt(), 0x520A0705, 0x1F0A0705, 0x000A0705),
+            floatArrayOf(0f, 0.45f, 0.78f, 1f),
+            Shader.TileMode.CLAMP
+        )
+    }
+    private val softShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val headlightGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         shader = RadialGradient(
             0.94f, 0.04f, 0.34f,
@@ -222,21 +230,32 @@ class CarArtist {
         if (showShadow) {
             val groundY = terrain.surfaceY(car.x)
             val distanceToGround = (car.y + Car.WHEEL_Y + Car.WHEEL_RADIUS) - groundY
-            if (distanceToGround < 1.8f) {
-                val alpha = ((1f - distanceToGround / 1.8f) * 78f).toInt().coerceIn(0, 78)
-                shadowPaint.color = Color.argb(alpha, 20, 13, 8)
-                val width = 1.18f + (distanceToGround * 0.14f)
-                canvas.drawOval(
-                    car.x - width, groundY - 0.10f,
-                    car.x + width, groundY + 0.23f,
-                    shadowPaint
-                )
-                if (d > 0.8f) {
-                    shadowPaint.color = Color.argb((alpha * 0.55f).toInt(), 20, 13, 8)
+            if (distanceToGround < 1.9f) {
+                val fade = (1f - distanceToGround / 1.9f).coerceIn(0f, 1f)
+                val width = 1.28f + (distanceToGround * 0.22f)
+                // Layered soft shadow: wide ambient occlusion plus tight contact patch.
+                canvas.save()
+                canvas.translate(car.x - 0.10f, groundY + 0.07f)
+                canvas.scale(width, 0.18f + distanceToGround * 0.05f)
+                canvas.drawCircle(0f, 0f, 1f, shadowPaint)
+                canvas.restore()
+                if (d > 0.75f) {
+                    softShadowPaint.color = Color.argb((fade * 120f).toInt().coerceIn(0, 120), 12, 8, 5)
                     canvas.drawOval(
-                        car.x - width * 0.72f, groundY - 0.04f,
-                        car.x + width * 0.72f, groundY + 0.13f,
-                        shadowPaint
+                        car.x - 0.92f, groundY - 0.015f,
+                        car.x + 0.92f, groundY + 0.085f,
+                        softShadowPaint
+                    )
+                    softShadowPaint.color = Color.argb((fade * 90f).toInt().coerceIn(0, 90), 12, 8, 5)
+                    canvas.drawOval(
+                        car.rearWheel.x - 0.34f, groundY - 0.005f,
+                        car.rearWheel.x + 0.34f, groundY + 0.10f,
+                        softShadowPaint
+                    )
+                    canvas.drawOval(
+                        car.frontWheel.x - 0.34f, groundY - 0.005f,
+                        car.frontWheel.x + 0.34f, groundY + 0.10f,
+                        softShadowPaint
                     )
                 }
             }
@@ -252,9 +271,10 @@ class CarArtist {
         // Body attitude: throttle lifts the nose, braking dips it, and a big
         // compression difference adds a little extra lean so the suspension reads.
         val lean = (
-            (car.throttle - car.brakeInput) * 0.028f +
-                (car.frontCompression - car.rearCompression) * 0.075f
-            ).coerceIn(-0.075f, 0.075f)
+            (car.throttle - car.brakeInput) * 0.020f +
+                car.bodyPitch * 0.055f +
+                (car.longitudinalAccel * -0.0022f).coerceIn(-0.030f, 0.030f)
+            ).coerceIn(-0.095f, 0.095f)
 
         // Suspension upgrades visibly lift the chassis relative to the wheels.
         canvas.save()
@@ -266,6 +286,8 @@ class CarArtist {
 
         drawWheelWell(canvas, Car.REAR_X, rearY + lift, profile, d)
         drawWheelWell(canvas, Car.FRONT_X, frontY + lift, profile, d)
+        drawSuspension(canvas, Car.REAR_X, rearY + lift, car.rearCompression, profile, d)
+        drawSuspension(canvas, Car.FRONT_X, frontY + lift, car.frontCompression, profile, d)
         drawBodyTrim(canvas, profile, braking, d)
         canvas.restore()
 
@@ -429,6 +451,10 @@ class CarArtist {
             fill.color = 0xFF1B2027.toInt()
             rect.set(cx - radius * 0.86f, cy - radius * 0.86f, cx + radius * 0.86f, cy + radius * 0.86f)
             canvas.drawArc(rect, 195f, 150f, true, fill)
+            // Greasy inner liner texture and a glimpse of the chassis rail.
+            fill.color = 0x55242830
+            rect.set(cx - radius * 0.66f, cy - radius * 0.70f, cx + radius * 0.66f, cy + radius * 0.30f)
+            canvas.drawArc(rect, 200f, 140f, true, fill)
         }
 
         // Painted lip around the opening.
@@ -446,6 +472,53 @@ class CarArtist {
         }
 
         canvas.restore()
+    }
+
+    /**
+     * Coil-over spring and damper between chassis and hub. The coil visibly
+     * shortens with [compression] so bumps and landings read in gameplay.
+     */
+    private fun drawSuspension(
+        canvas: Canvas,
+        cx: Float,
+        wheelCenterY: Float,
+        compression: Float,
+        profile: CarProfile,
+        d: Float
+    ) {
+        if (d < 0.55f) return
+        val topY = -0.035f
+        val bottomY = wheelCenterY - 0.15f
+        val length = (bottomY - topY).coerceAtLeast(0.08f)
+        val x = cx - 0.05f
+        // Damper body + piston rod.
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeCap = Paint.Cap.ROUND
+        stroke.strokeWidth = 0.060f
+        stroke.color = 0xFF313840.toInt()
+        canvas.drawLine(x, topY, x, topY + length * 0.52f, stroke)
+        stroke.strokeWidth = 0.028f
+        stroke.color = 0xFFB9C2CB.toInt()
+        canvas.drawLine(x, topY + length * 0.52f, x, bottomY, stroke)
+        // Coil spring winding around the damper.
+        val turns = 7
+        val coils = if (d > 1.0f) 9 else turns
+        stroke.strokeWidth = if (d > 1.0f) 0.030f else 0.036f
+        stroke.color = if (d > 1.0f) Atmosphere.mix(profile.accent, 0xFFD9DEE5.toInt(), 0.35f) else 0xFF7C858F.toInt()
+        val top = topY + 0.035f
+        val span = length * 0.58f
+        tempPath.reset()
+        for (i in 0..coils * 2) {
+            val t = i / (coils * 2f)
+            val sy = top + span * t
+            val sx = x + if (i % 2 == 0) 0.072f else -0.072f
+            if (i == 0) tempPath.moveTo(sx, sy) else tempPath.lineTo(sx, sy)
+        }
+        canvas.drawPath(tempPath, stroke)
+        // Highlight on the upper spring seat.
+        fill.shader = null
+        fill.color = 0x33FFFFFF
+        canvas.drawCircle(x + 0.045f, top + span * (1f - compression * 3.2f).coerceIn(0.15f, 1f), 0.022f, fill)
     }
 
     private fun drawWheel(
@@ -474,27 +547,42 @@ class CarArtist {
         canvas.save()
         canvas.rotate(spinDeg)
 
-        val treads = if (d > 1.1f) 18 else if (d > 0.8f) 14 else 10
+        val treads = if (d > 1.1f) 22 else if (d > 0.8f) 16 else 12
         for (i in 0 until treads) {
             val angle = i * (2.0 * PI / treads).toFloat()
-            val inner = Car.WHEEL_RADIUS - 0.070f
+            val inner = Car.WHEEL_RADIUS - 0.088f
             val outer = Car.WHEEL_RADIUS - 0.004f
+            val skew = if (i % 2 == 0) 0.085f else -0.065f
+            treadPaint.strokeWidth = if (d > 1.05f) 0.030f else 0.036f
+            treadPaint.color = if (i % 2 == 0) 0xFF444C57.toInt() else 0xFF2C323B.toInt()
             canvas.drawLine(
                 cos(angle) * inner, sin(angle) * inner,
-                cos(angle) * outer, sin(angle) * outer,
+                cos(angle + skew) * outer, sin(angle + skew) * outer,
                 treadPaint
             )
-            if (d > 1.05f) {
-                val a2 = angle + 0.10f
+            // Sipes: shallow cross grooves on each lug.
+            if (d > 1.0f) {
+                val a2 = angle + 0.09f
                 stroke.style = Paint.Style.STROKE
-                stroke.strokeWidth = 0.014f
-                stroke.color = 0x5510161C
+                stroke.strokeWidth = 0.011f
+                stroke.color = 0x7710161C
                 canvas.drawLine(
-                    cos(a2) * (inner + 0.02f), sin(a2) * (inner + 0.02f),
-                    cos(a2) * (outer - 0.02f), sin(a2) * (outer - 0.02f),
+                    cos(a2) * (inner + 0.025f), sin(a2) * (inner + 0.025f),
+                    cos(a2 + skew * 0.5f) * (outer - 0.025f), sin(a2 + skew * 0.5f) * (outer - 0.025f),
                     stroke
                 )
             }
+        }
+        // Sidewall shoulder shading ring.
+        if (d > 0.7f) {
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeWidth = 0.020f
+            stroke.color = 0x55000000
+            rect.set(-Car.WHEEL_RADIUS * 0.78f, -Car.WHEEL_RADIUS * 0.78f, Car.WHEEL_RADIUS * 0.78f, Car.WHEEL_RADIUS * 0.78f)
+            canvas.drawArc(rect, 20f, 140f, false, stroke)
+            stroke.strokeWidth = 0.014f
+            stroke.color = 0x44FFFFFF
+            canvas.drawArc(rect, 195f, 80f, false, stroke)
         }
 
         // Rim.
@@ -632,6 +720,31 @@ class CarArtist {
 
         canvas.drawPath(bodyPath, bodyPaint)
 
+        // Clearcoat reflection: cool sky sweep on the upper panels, warm bounce low.
+        canvas.save()
+        canvas.clipPath(bodyPath)
+        fill.shader = LinearGradient(
+            -0.6f, -0.56f, 0.55f, 0.34f,
+            intArrayOf(0x00000000, 0x2EFFFFFF, 0x14FFFFFF, 0x00000000, 0x22000000),
+            floatArrayOf(0f, 0.24f, 0.42f, 0.62f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        rect.set(-1.1f, -0.62f, 1.1f, 0.36f)
+        canvas.drawRect(rect, fill)
+        fill.shader = null
+        // Thin hard specular line along the shoulder catches the sun.
+        fill.color = 0x3CFFFFFF
+        tempPath.reset()
+        tempPath.moveTo(-0.92f, -0.105f)
+        tempPath.quadTo(-0.30f, -0.150f, 0.24f, -0.146f)
+        tempPath.quadTo(0.64f, -0.142f, 0.99f, -0.072f)
+        tempPath.lineTo(0.99f, -0.052f)
+        tempPath.quadTo(0.64f, -0.120f, 0.24f, -0.124f)
+        tempPath.quadTo(-0.30f, -0.128f, -0.92f, -0.085f)
+        tempPath.close()
+        canvas.drawPath(tempPath, fill)
+        canvas.restore()
+
         // Lower body shadow / rocker.
         fill.color = profile.bodyDark
         tempPath.reset()
@@ -755,7 +868,7 @@ class CarArtist {
             }
         }
 
-        drawGlass(canvas, profile, d)
+        drawGlass(canvas, profile, d, car)
         drawLights(canvas, braking, d)
         drawRoofCargo(canvas, car, profile, d, time)
 
@@ -875,7 +988,8 @@ class CarArtist {
 
     // ---------------------------------------------------------------- glass
 
-    private fun drawGlass(canvas: Canvas, profile: CarProfile, d: Float) {
+    private fun drawGlass(canvas: Canvas, profile: CarProfile, d: Float, car: Car) {
+        val compressionForDriver = (car.rearCompression + car.frontCompression) * 0.5f + car.longitudinalAccel * 0.001f
         // Rubber seals.
         stroke.style = Paint.Style.STROKE
         stroke.strokeWidth = 0.042f
@@ -921,18 +1035,34 @@ class CarArtist {
         tempPath.lineTo(0.548f, -0.190f)
         canvas.drawPath(tempPath, glassTrimPaint)
 
-        // Reflection sweep.
+        // Sky reflection gradient + diagonal glare across both panes.
+        canvas.save()
+        canvas.clipRect(-0.37f, -0.48f, 0.56f, -0.19f)
+        fill.shader = LinearGradient(
+            -0.35f, -0.47f, 0.52f, -0.20f,
+            intArrayOf(0x55D7EEFF.toInt(), 0x22FFFFFF, 0x00FFFFFF, 0x18FFFFFF, 0x44001224),
+            floatArrayOf(0f, 0.28f, 0.55f, 0.72f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        rect.set(-0.40f, -0.49f, 0.60f, -0.19f)
+        canvas.drawRect(rect, fill)
+        fill.shader = null
+        canvas.restore()
+
         stroke.style = Paint.Style.STROKE
-        stroke.strokeWidth = 0.040f
-        stroke.color = 0x44FFFFFF
+        stroke.strokeWidth = 0.046f
+        stroke.color = 0x4CFFFFFF
         canvas.drawLine(-0.300f, -0.242f, -0.115f, -0.442f, stroke)
-        stroke.strokeWidth = 0.055f
-        stroke.color = 0x2EFFFFFF
+        stroke.strokeWidth = 0.062f
+        stroke.color = 0x38FFFFFF
         canvas.drawLine(0.055f, -0.240f, 0.235f, -0.445f, stroke)
         if (d > 1.0f) {
             stroke.strokeWidth = 0.018f
-            stroke.color = 0x38FFFFFF
+            stroke.color = 0x44FFFFFF
             canvas.drawLine(0.130f, -0.235f, 0.300f, -0.425f, stroke)
+            stroke.strokeWidth = 0.014f
+            stroke.color = 0x2AFFFFFF
+            canvas.drawLine(-0.250f, -0.232f, -0.160f, -0.408f, stroke)
         }
 
         // Cabin: seat, headrest, driver and a gloved hand on the wheel.
@@ -949,6 +1079,10 @@ class CarArtist {
         stroke.color = profile.accent
         canvas.drawLine(0.115f, -0.315f, 0.205f, -0.230f, stroke)
 
+        // Driver head bobs slightly with suspension so the cockpit feels occupied.
+        val headBob = ((compressionForDriver) * -18f).coerceIn(-0.018f, 0.018f)
+        canvas.save()
+        canvas.translate(0f, headBob)
         canvas.drawCircle(0.205f, -0.365f, 0.080f, driverPaint)
         rect.set(0.135f, -0.455f, 0.285f, -0.315f)
         canvas.drawArc(rect, 180f, 180f, true, helmetPaint)
@@ -959,6 +1093,11 @@ class CarArtist {
         canvas.drawRoundRect(rect, 0.020f, 0.020f, visorPaint)
         fill.color = 0x88FFFFFF.toInt()
         canvas.drawCircle(0.215f, -0.392f, 0.010f, fill)
+        // Helmet stripe + harness webbing.
+        fill.color = withAlpha(profile.accent, 0xAA)
+        rect.set(0.168f, -0.452f, 0.190f, -0.345f)
+        canvas.drawRoundRect(rect, 0.010f, 0.010f, fill)
+        canvas.restore()
 
         if (d > 0.8f) {
             // Gloved hands gripping the wheel, plus a hint of the wheel itself.
@@ -1241,6 +1380,9 @@ class CarArtist {
     }
 
     // --------------------------------------------------------------- helpers
+
+    private fun withAlpha(color: Int, alpha: Int): Int =
+        Color.argb(alpha.coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
 
     private fun hash01(value: Float): Float {
         val h = sin(value * 12.9898f) * 43758.5453f

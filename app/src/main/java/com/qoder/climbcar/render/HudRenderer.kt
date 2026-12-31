@@ -91,7 +91,7 @@ class HudRenderer {
         drawDistance(canvas, world, layout.distance, height)
 
         if (running && world.car.isAirborne) {
-            drawAirIndicator(canvas, world, layout, width, height)
+            drawAirIndicator(canvas, world, layout, width, height, gas, brake)
         }
 
         if (running) {
@@ -306,7 +306,9 @@ class HudRenderer {
         world: GameWorld,
         layout: GameLayout,
         width: Float,
-        height: Float
+        height: Float,
+        gas: Float,
+        brake: Float
     ) {
         val appear = (world.airTime / 0.12f).coerceIn(0f, 1f)
         val gapLeft = layout.speedFuel.right + height * 0.012f
@@ -336,12 +338,13 @@ class HudRenderer {
         fitText(textBold, title, chipW * 0.56f, chipH * 0.30f, chipH * 0.19f)
         canvas.drawText(title, textRight, top + chipH * 0.40f, textBold)
 
-        val sub = Fa.text(
-            Loc.pick(
-                "کنترل ۰٪ • ${Fa.decimal(world.airTime, 1)} ثانیه",
-                "Control 0% • ${Fa.decimal(world.airTime, 1)} s"
-            )
-        )
+        val pitchPercent = ((gas - brake).coerceIn(-1f, 1f) * 100f).toInt()
+        val pitchLabel = when {
+            pitchPercent > 4 -> Loc.pick("دماغه بالا ${Fa.number(pitchPercent)}٪", "Nose up ${Fa.number(pitchPercent)}%")
+            pitchPercent < -4 -> Loc.pick("دماغه پایین ${Fa.number(-pitchPercent)}٪", "Nose down ${Fa.number(-pitchPercent)}%")
+            else -> Loc.pick("صاف", "Level")
+        }
+        val sub = Fa.text("$pitchLabel • ${Fa.decimal(world.airTime, 1)} ثانیه")
         text.textAlign = Paint.Align.RIGHT
         text.textSize = chipH * 0.22f
         text.color = Color.argb((alpha * 0xCC / 255), 207, 228, 241)
