@@ -989,6 +989,32 @@ class MenuRenderer {
             rx += height * 0.045f
         }
 
+        // Wall wear: vertical water/rust streaks, scuffed panels and panel seams.
+        fill.shader = null
+        for (i in 0 until 26) {
+            val h1 = hash01(i * 3.11f + 4.2f)
+            val h2 = hash01(i * 6.73f + 1.8f)
+            val sx = h1 * width
+            val topY = height * (0.07f + h2 * 0.08f)
+            val len = height * (0.10f + h1 * 0.36f)
+            fill.color = if (i % 3 == 0) 0x10FFB870 else 0x16000000
+            canvas.drawRect(sx, topY, sx + height * (0.002f + h2 * 0.005f), topY + len, fill)
+        }
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeWidth = max(1f, height * 0.0012f)
+        stroke.color = 0x18000000
+        for (g in 0..2) {
+            val gy = height * (0.22f + g * 0.17f)
+            var sx = 0f
+            var k = 0
+            while (sx < width) {
+                val seg = height * (0.14f + hash01(k * 4.1f + g * 7.3f) * 0.22f)
+                canvas.drawLine(sx, gy + (hash01(k * 2.7f + g) - 0.5f) * height * 0.006f, sx + seg, gy, stroke)
+                sx += seg + height * 0.03f
+                k++
+            }
+        }
+
         // Ceiling trusses and hanging work lamps.
         stroke.strokeWidth = max(2f, height * 0.004f)
         stroke.color = 0xAA050B10.toInt()
@@ -1142,6 +1168,62 @@ class MenuRenderer {
             stroke.color = 0x10FFFFFF
             canvas.drawLine(width * 0.58f + i * width * 0.030f, floorTop, tx, height, stroke)
         }
+        // Concrete floor wear: speckled aggregate, scuffs, hairline cracks and
+        // old oil stains so the epoxy slab reads as a real workshop floor.
+        val floorH = height - floorTop
+        if (floorH > 1f) {
+            fill.shader = null
+            for (i in 0 until 180) {
+                val h1 = hash01(i * 3.71f + 2.2f)
+                val h2 = hash01(i * 7.13f + 5.4f)
+                val h3 = hash01(i * 1.93f + 8.6f)
+                val sx = h1 * width
+                val sy = floorTop + (h2 * h2) * floorH
+                val a = (h2 * 0.55f + 0.45f)
+                val px = height * (0.0012f + h3 * 0.0028f) * a
+                fill.color = if (i % 3 == 0) 0x16FFFFFF else 0x22000000
+                canvas.drawOval(sx - px * 2.4f, sy - px * 0.7f, sx + px * 2.4f, sy + px * 0.7f, fill)
+            }
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeCap = Paint.Cap.ROUND
+            for (i in 0 until 9) {
+                val h1 = hash01(i * 5.17f + 1.4f)
+                val h2 = hash01(i * 2.63f + 9.2f)
+                val x0 = width * (0.02f + h1 * 0.92f)
+                val y0 = floorTop + floorH * (0.15f + h2 * 0.75f)
+                stroke.strokeWidth = max(1f, height * 0.0012f)
+                stroke.color = 0x22000000
+                tempPath.reset()
+                tempPath.moveTo(x0, y0)
+                tempPath.lineTo(x0 + width * 0.018f * (h2 - 0.5f), y0 + floorH * 0.10f)
+                tempPath.lineTo(x0 + width * 0.034f * (h1 - 0.5f), y0 + floorH * 0.24f)
+                canvas.drawPath(tempPath, stroke)
+            }
+            // Oil drip stains under the turntable area.
+            for (i in 0 until 4) {
+                val h1 = hash01(i * 4.43f + 6.1f)
+                val h2 = hash01(i * 8.91f + 3.7f)
+                val ox = width * (0.50f + h1 * 0.16f)
+                val oy = floorTop + floorH * (0.28f + h2 * 0.50f)
+                fill.shader = RadialGradient(
+                    ox, oy, height * (0.022f + h1 * 0.020f),
+                    intArrayOf(0x44000000, 0x1E000000, 0x00000000),
+                    null,
+                    Shader.TileMode.CLAMP
+                )
+                canvas.save()
+                canvas.translate(ox, oy)
+                canvas.scale(1f, 0.32f)
+                canvas.drawCircle(0f, 0f, height * (0.022f + h1 * 0.020f), fill)
+                canvas.restore()
+                fill.shader = null
+            }
+            // Painted safety line near the bay edge.
+            stroke.strokeWidth = max(2f, height * 0.0024f)
+            stroke.color = 0x33FFC857
+            canvas.drawLine(width * 0.36f, floorTop + floorH * 0.22f, width * 0.80f, floorTop + floorH * 0.22f, stroke)
+        }
+
         // Floor sheen pools under the three ceiling lamps.
         for (lamp in 0..2) {
             val lx = width * (0.24f + lamp * 0.26f)
@@ -1253,8 +1335,8 @@ class MenuRenderer {
             previewCar,
             previewTerrain,
             profile,
-            showShadow = false,
-            detail = data.quality.detailScale,
+            showShadow = true,
+            detail = maxOf(1.15f, data.quality.detailScale),
             time = time,
             tuning = data.tuning
         )

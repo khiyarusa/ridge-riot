@@ -559,6 +559,44 @@ class Backdrop {
             canvas.drawPath(ridgePath, fill)
             fill.shader = null
 
+            // Rock strata and erosion gullies inside each ridge band: layered
+            // contour bands plus sparse fracture hairlines make the ranges read
+            // as real stone instead of flat painted silhouettes.
+            if (detail > 0.75f) {
+                canvas.save()
+                canvas.clipPath(ridgePath)
+                stroke.style = Paint.Style.STROKE
+                stroke.strokeCap = Paint.Cap.BUTT
+                val strataCount = if (depth > 0.5f) 4 else 2
+                for (b in 1..strataCount) {
+                    canvas.save()
+                    canvas.translate(0f, height * (0.010f + b * 0.014f) * (0.7f + depth * 0.6f))
+                    stroke.strokeWidth = max(1f, height * (0.0012f + depth * 0.0012f))
+                    stroke.color = withAlpha(
+                        if (b % 2 == 0) palette.cloudLight else palette.haze,
+                        (14 + depth * 30).toInt() + (if (b % 2 == 0) 14 else 0)
+                    )
+                    canvas.drawPath(ridgeTopPath, stroke)
+                    canvas.restore()
+                }
+                val gullies = (10 + depth * 18).toInt()
+                for (g in 0 until gullies) {
+                    val seed = hash01(g * 4.71f + layer * 7.3f + biome.seedOffset * 0.11f)
+                    val seed2 = hash01(g * 1.93f + layer * 3.9f + 2.6f)
+                    val gx = seed * (width + 80f) - 40f
+                    val gy = baseY - amplitude * (0.15f + seed2 * 0.55f)
+                    val run = height * (0.020f + seed * 0.045f) * (0.6f + depth * 0.7f)
+                    stroke.strokeWidth = max(1f, height * 0.0011f)
+                    stroke.color = withAlpha(
+                        if (g % 3 == 0) palette.sun else color,
+                        (12 + depth * 30).toInt()
+                    )
+                    canvas.drawLine(gx, gy, gx - run * 0.35f, gy + run, stroke)
+                    canvas.drawLine(gx + run * 0.10f, gy + run * 0.25f, gx + run * 0.42f, gy + run * 0.95f, stroke)
+                }
+                canvas.restore()
+            }
+
             // A thin lit edge separates each band from the one behind it.
             stroke.style = Paint.Style.STROKE
             stroke.strokeWidth = (height * (0.0018f + depth * 0.0016f)).coerceAtLeast(1.0f)

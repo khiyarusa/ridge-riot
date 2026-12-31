@@ -311,11 +311,15 @@ object UiLayout {
             panelTop + height * 0.026f + soundSize
         )
 
-        val crashWidth = width * 0.19f
-        val crashHeight = height * 0.108f
-        val crashGap = width * 0.022f
-        val crashLeft = (width - (crashWidth * 2f + crashGap)) / 2f
-        val crashTop = height * 0.735f
+        val crashPanelW = minOf(width * 0.47f, height * 0.78f)
+        val crashPanelH = height * 0.80f
+        val crashPanelLeft = width - crashPanelW - height * 0.025f
+        val crashPanelTop = height * 0.10f
+        val crashWidth = crashPanelW * 0.37f
+        val crashHeight = crashPanelH * 0.115f
+        val crashGap = crashPanelW * 0.05f
+        val crashLeft = crashPanelLeft + (crashPanelW - (crashWidth * 2f + crashGap)) / 2f
+        val crashTop = crashPanelTop + crashPanelH * 0.82f
         val crashRestart = RectF(crashLeft, crashTop, crashLeft + crashWidth, crashTop + crashHeight)
         val crashMenu = RectF(
             crashLeft + crashWidth + crashGap,

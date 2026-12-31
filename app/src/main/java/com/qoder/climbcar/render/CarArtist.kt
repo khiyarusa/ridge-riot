@@ -33,10 +33,10 @@ class CarArtist {
          * dive). Deterministic and pure so tests can verify the sign.
          */
         fun visualLeanRadians(car: Car): Float = (
-            (car.brakeInput - car.throttle) * 0.020f +
-                car.bodyPitch * 0.055f +
-                (car.longitudinalAccel * -0.0022f).coerceIn(-0.030f, 0.030f)
-            ).coerceIn(-0.095f, 0.095f)
+            (car.brakeInput - car.throttle) * 0.032f +
+                car.bodyPitch * 0.075f +
+                (car.longitudinalAccel * -0.0034f).coerceIn(-0.045f, 0.045f)
+            ).coerceIn(-0.135f, 0.135f)
     }
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
@@ -100,12 +100,23 @@ class CarArtist {
     private var shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         shader = RadialGradient(
             0f, 0f, 1f,
-            intArrayOf(0x8C0A0705.toInt(), 0x520A0705, 0x1F0A0705, 0x000A0705),
-            floatArrayOf(0f, 0.45f, 0.78f, 1f),
+            intArrayOf(0xD80A0705.toInt(), 0x9A0A0705.toInt(), 0x400A0705, 0x000A0705),
+            floatArrayOf(0f, 0.42f, 0.76f, 1f),
             Shader.TileMode.CLAMP
         )
     }
+    private val shadowCorePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val softShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bodySweepPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val grainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.BUTT
+    }
+    private val facetPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val scratchPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
     private val headlightGlow = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         shader = RadialGradient(
             0.94f, 0.04f, 0.34f,
@@ -203,14 +214,25 @@ class CarArtist {
         if (shaderProfile != profile) {
             shaderProfile = profile
             bodyPaint.shader = LinearGradient(
-                0f, -0.60f, 0f, 0.38f,
+                0f, -0.62f, 0f, 0.38f,
                 intArrayOf(
-                    Atmosphere.lighten(profile.bodyLight, 0.22f),
+                    Atmosphere.lighten(profile.bodyLight, 0.34f),
+                    Atmosphere.lighten(profile.bodyLight, 0.12f),
                     profile.bodyLight,
                     profile.body,
-                    profile.bodyDark
+                    profile.bodyDark,
+                    Atmosphere.darken(profile.bodyDark, 0.28f)
                 ),
-                floatArrayOf(0f, 0.24f, 0.66f, 1f),
+                floatArrayOf(0f, 0.14f, 0.32f, 0.58f, 0.84f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            bodySweepPaint.shader = LinearGradient(
+                -0.75f, -0.62f, 0.75f, 0.38f,
+                intArrayOf(
+                    0x00FFFFFF, 0x30FFFFFF, 0x12FFFFFF, 0x00000000,
+                    0x26000000, 0x0CFFFFFF, 0x00000000
+                ),
+                floatArrayOf(0f, 0.14f, 0.27f, 0.44f, 0.68f, 0.84f, 1f),
                 Shader.TileMode.CLAMP
             )
             bodyShadowPaint.color = profile.bodyShadow
@@ -242,32 +264,63 @@ class CarArtist {
 
         if (showShadow) {
             val groundY = terrain.surfaceY(car.x)
-            val distanceToGround = (car.y + Car.WHEEL_Y + Car.WHEEL_RADIUS) - groundY
-            if (distanceToGround < 1.9f) {
-                val fade = (1f - distanceToGround / 1.9f).coerceIn(0f, 1f)
-                val width = 1.28f + (distanceToGround * 0.22f)
-                // Layered soft shadow: wide ambient occlusion plus tight contact patch.
+            val rearGround = terrain.surfaceY(car.rearWheel.x)
+            val frontGround = terrain.surfaceY(car.frontWheel.x)
+            val bottomY = car.y + Car.WHEEL_Y + Car.WHEEL_RADIUS
+            val distanceToGround = (groundY - bottomY).coerceAtLeast(0f)
+            if (distanceToGround < 5.6f) {
+                // Fade with height, but keep a readable projected shadow even in
+                // air shots: no gameplay frame ever ships without a shadow.
+                val raw = (1f - distanceToGround / 5.6f).coerceIn(0f, 1f)
+                val fade = maxOf(0.28f, raw * raw * raw)
+                // Sun is upper-right everywhere, so the shadow falls down-left.
+                val shiftX = -0.13f - distanceToGround * 0.11f
+                val width = 1.22f + distanceToGround * 0.17f
+
+                // 1) Wide soft ambient occlusion pool.
                 canvas.save()
-                canvas.translate(car.x - 0.10f, groundY + 0.07f)
-                canvas.scale(width, 0.18f + distanceToGround * 0.05f)
+                canvas.translate(car.x + shiftX, groundY + 0.07f)
+                canvas.scale(width, 0.20f + distanceToGround * 0.04f)
+                shadowPaint.alpha = (255 * fade).toInt().coerceIn(0, 255)
                 canvas.drawCircle(0f, 0f, 1f, shadowPaint)
                 canvas.restore()
-                if (d > 0.75f) {
-                    softShadowPaint.color = Color.argb((fade * 120f).toInt().coerceIn(0, 120), 12, 8, 5)
+                shadowPaint.alpha = 255
+
+                // 2) Long directional cast shadow stretching toward lower-left.
+                softShadowPaint.color = Color.argb((fade * 135f).toInt().coerceIn(0, 140), 9, 6, 4)
+                canvas.save()
+                canvas.translate(car.x - 0.38f - distanceToGround * 0.20f, groundY + 0.055f)
+                canvas.rotate(-3.5f)
+                canvas.scale(1.12f, 0.105f)
+                canvas.drawOval(-1.0f, -1.0f, 1.0f, 1.0f, softShadowPaint)
+                canvas.restore()
+
+                if (d > 0.55f) {
+                    // 3) Dense contact core directly beneath the chassis.
+                    shadowCorePaint.color = Color.argb((fade * 205f).toInt().coerceIn(0, 210), 8, 5, 4)
                     canvas.drawOval(
-                        car.x - 0.92f, groundY - 0.015f,
-                        car.x + 0.92f, groundY + 0.085f,
-                        softShadowPaint
+                        car.x - 0.96f + shiftX * 0.45f, groundY - 0.020f,
+                        car.x + 0.92f + shiftX * 0.45f, groundY + 0.100f,
+                        shadowCorePaint
                     )
-                    softShadowPaint.color = Color.argb((fade * 90f).toInt().coerceIn(0, 90), 12, 8, 5)
+                    // 4) Tight, near-black tyre contact patches under each wheel.
+                    for (wheel in 0..1) {
+                        val wx = if (wheel == 0) car.rearWheel.x else car.frontWheel.x
+                        val wy = if (wheel == 0) rearGround else frontGround
+                        shadowCorePaint.color = Color.argb((fade * 235f).toInt().coerceIn(0, 240), 6, 4, 3)
+                        canvas.drawOval(
+                            wx - 0.36f + shiftX * 0.18f, wy - 0.012f,
+                            wx + 0.30f + shiftX * 0.18f, wy + 0.095f,
+                            shadowCorePaint
+                        )
+                    }
+                }
+                if (d > 0.9f) {
+                    // 5) Sunlit rim bounce on the left lip of the contact patch.
+                    softShadowPaint.color = Color.argb((fade * 46f).toInt().coerceIn(0, 60), 255, 232, 190)
                     canvas.drawOval(
-                        car.rearWheel.x - 0.34f, groundY - 0.005f,
-                        car.rearWheel.x + 0.34f, groundY + 0.10f,
-                        softShadowPaint
-                    )
-                    canvas.drawOval(
-                        car.frontWheel.x - 0.34f, groundY - 0.005f,
-                        car.frontWheel.x + 0.34f, groundY + 0.10f,
+                        car.x + 0.78f, groundY + 0.075f,
+                        car.x + 1.08f, groundY + 0.115f,
                         softShadowPaint
                     )
                 }
@@ -706,21 +759,29 @@ class CarArtist {
     ) {
         // Underbody first, so a sliver stays visible under the rocker.
         bodyPath.reset()
-        bodyPath.moveTo(-1.03f, 0.16f)
-        bodyPath.quadTo(-1.08f, 0.02f, -0.98f, -0.10f)
-        bodyPath.lineTo(-0.86f, -0.145f)
-        bodyPath.lineTo(-0.56f, -0.175f)
-        bodyPath.lineTo(-0.34f, -0.475f)
-        bodyPath.quadTo(-0.29f, -0.565f, -0.15f, -0.565f)
-        bodyPath.lineTo(0.28f, -0.565f)
-        bodyPath.quadTo(0.40f, -0.565f, 0.48f, -0.435f)
-        bodyPath.lineTo(0.65f, -0.175f)
-        bodyPath.lineTo(0.90f, -0.145f)
-        bodyPath.quadTo(1.05f, -0.115f, 1.065f, 0.02f)
-        bodyPath.lineTo(1.045f, 0.225f)
-        bodyPath.quadTo(1.025f, 0.335f, 0.88f, 0.335f)
-        bodyPath.lineTo(-0.88f, 0.335f)
-        bodyPath.quadTo(-1.01f, 0.335f, -1.03f, 0.24f)
+        bodyPath.moveTo(-1.035f, 0.205f)
+        bodyPath.lineTo(-1.068f, 0.105f)
+        bodyPath.lineTo(-1.050f, 0.005f)
+        bodyPath.lineTo(-0.980f, -0.098f)
+        bodyPath.lineTo(-0.860f, -0.145f)
+        bodyPath.lineTo(-0.560f, -0.178f)
+        bodyPath.lineTo(-0.470f, -0.305f)
+        bodyPath.lineTo(-0.350f, -0.475f)
+        bodyPath.lineTo(-0.295f, -0.548f)
+        bodyPath.lineTo(-0.160f, -0.565f)
+        bodyPath.lineTo(0.265f, -0.565f)
+        bodyPath.lineTo(0.398f, -0.552f)
+        bodyPath.lineTo(0.492f, -0.425f)
+        bodyPath.lineTo(0.660f, -0.175f)
+        bodyPath.lineTo(0.905f, -0.145f)
+        bodyPath.lineTo(1.045f, -0.108f)
+        bodyPath.lineTo(1.075f, 0.030f)
+        bodyPath.lineTo(1.060f, 0.150f)
+        bodyPath.lineTo(1.045f, 0.238f)
+        bodyPath.lineTo(1.012f, 0.318f)
+        bodyPath.lineTo(0.885f, 0.335f)
+        bodyPath.lineTo(-0.885f, 0.335f)
+        bodyPath.lineTo(-1.008f, 0.318f)
         bodyPath.close()
 
         fill.shader = null
@@ -733,15 +794,40 @@ class CarArtist {
         // Clearcoat reflection: cool sky sweep on the upper panels, warm bounce low.
         canvas.save()
         canvas.clipPath(bodyPath)
-        fill.shader = LinearGradient(
-            -0.6f, -0.56f, 0.55f, 0.34f,
-            intArrayOf(0x00000000, 0x2EFFFFFF, 0x14FFFFFF, 0x00000000, 0x22000000),
-            floatArrayOf(0f, 0.24f, 0.42f, 0.62f, 1f),
-            Shader.TileMode.CLAMP
-        )
         rect.set(-1.1f, -0.62f, 1.1f, 0.36f)
-        canvas.drawRect(rect, fill)
-        fill.shader = null
+        canvas.drawRect(rect, bodySweepPaint)
+        // Harder faceted reflections so the paint reads as glossy metal, not a
+        // flat plastic fill: bright upper facet, cool lower bounce.
+        facetPaint.color = 0x22FFFFFF
+        tempPath.reset()
+        tempPath.moveTo(-0.96f, -0.115f)
+        tempPath.lineTo(-0.56f, -0.175f)
+        tempPath.lineTo(0.48f, -0.165f)
+        tempPath.lineTo(0.86f, -0.100f)
+        tempPath.lineTo(0.86f, -0.052f)
+        tempPath.lineTo(0.47f, -0.105f)
+        tempPath.lineTo(-0.54f, -0.112f)
+        tempPath.lineTo(-0.96f, -0.058f)
+        tempPath.close()
+        canvas.drawPath(tempPath, facetPaint)
+        facetPaint.color = 0x30000000
+        tempPath.reset()
+        tempPath.moveTo(-1.04f, 0.16f)
+        tempPath.lineTo(-0.90f, 0.335f)
+        tempPath.lineTo(-0.60f, 0.335f)
+        tempPath.lineTo(-0.72f, 0.20f)
+        tempPath.close()
+        canvas.drawPath(tempPath, facetPaint)
+        // Brushed-metal micro streaks in the clearcoat.
+        if (d > 0.8f) {
+            grainPaint.strokeWidth = 0.011f
+            for (i in 0 until 9) {
+                val h = hash01(i * 4.7f + 2.1f)
+                val y = -0.14f + h * 0.41f
+                grainPaint.color = if (i % 2 == 0) 0x14FFFFFF else 0x12000000
+                canvas.drawLine(-1.02f + h * 0.18f, y, 1.0f - h * 0.16f, y - 0.012f, grainPaint)
+            }
+        }
         // Thin hard specular line along the shoulder catches the sun.
         fill.color = 0x3CFFFFFF
         tempPath.reset()
@@ -875,6 +961,71 @@ class CarArtist {
                     canvas.drawRoundRect(rect, 0.008f, 0.008f, fill)
                     vx += 0.13f
                 }
+            }
+        }
+
+        // Panel bevel shading: thin dark gutter + adjacent lit lip along doors,
+        // hood and bed so body panels read with depth.
+        if (d > 0.72f) {
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeCap = Paint.Cap.BUTT
+            stroke.strokeWidth = 0.012f
+            stroke.color = 0x9910161C.toInt()
+            canvas.drawLine(-0.16f, -0.18f, -0.16f, 0.275f, stroke)
+            stroke.color = 0x55FFFFFF
+            stroke.strokeWidth = 0.008f
+            canvas.drawLine(-0.145f, -0.17f, -0.145f, 0.265f, stroke)
+            stroke.color = 0x9910161C.toInt()
+            stroke.strokeWidth = 0.012f
+            canvas.drawLine(0.46f, -0.17f, 0.46f, 0.25f, stroke)
+            // Hood shut line with a highlight on the sunward side.
+            stroke.color = 0xAA12181F.toInt()
+            stroke.strokeWidth = 0.014f
+            canvas.drawLine(0.58f, -0.158f, 0.66f, -0.175f, stroke)
+            canvas.drawLine(0.66f, -0.175f, 0.90f, -0.145f, stroke)
+            stroke.color = 0x44FFFFFF
+            stroke.strokeWidth = 0.008f
+            canvas.drawLine(0.58f, -0.145f, 0.90f, -0.132f, stroke)
+            // Bed rail + tailgate skin line.
+            stroke.color = 0x8812181F.toInt()
+            stroke.strokeWidth = 0.012f
+            canvas.drawLine(-0.88f, -0.118f, -0.52f, -0.155f, stroke)
+            stroke.color = 0x33FFFFFF
+            stroke.strokeWidth = 0.008f
+            canvas.drawLine(-0.86f, -0.104f, -0.54f, -0.140f, stroke)
+            // Bolt heads down the rocker seam and fender arches.
+            fill.color = 0xCC8E979F.toInt()
+            for (i in 0 until 8) {
+                canvas.drawCircle(-0.77f + i * 0.22f, 0.252f, 0.010f, fill)
+            }
+            fill.color = 0x66000000
+            for (i in 0 until 8) {
+                canvas.drawCircle(-0.77f + i * 0.22f, 0.256f, 0.005f, fill)
+            }
+            // Matte livery stripe with worn edges on the door.
+            facetPaint.color = withAlpha(profile.accent, 0xCC)
+            tempPath.reset()
+            tempPath.moveTo(-0.50f, 0.055f)
+            tempPath.lineTo(0.48f, 0.035f)
+            tempPath.lineTo(0.48f, 0.120f)
+            tempPath.lineTo(-0.50f, 0.140f)
+            tempPath.close()
+            canvas.save()
+            canvas.clipPath(bodyPath)
+            canvas.drawPath(tempPath, facetPaint)
+            facetPaint.color = 0x33000000
+            canvas.drawRect(-0.50f, 0.120f, 0.48f, 0.142f, facetPaint)
+            canvas.restore()
+        }
+        // Fine dust/dirt stipple along the lower body, denser at the rear wheel.
+        if (d > 0.85f) {
+            for (i in 0 until 26) {
+                val h = hash01(i * 3.17f + 5.9f)
+                val h2 = hash01(i * 7.41f + 1.3f)
+                val x = -1.00f + h * 1.88f
+                val y = 0.235f + h2 * (0.055f + (1f - h) * 0.045f)
+                facetPaint.color = Color.argb((50 + h2 * 70).toInt(), 66, 49, 31)
+                canvas.drawOval(x - 0.013f - h * 0.012f, y - 0.008f, x + 0.013f + h * 0.012f, y + 0.008f, facetPaint)
             }
         }
 
@@ -1073,6 +1224,23 @@ class CarArtist {
             stroke.strokeWidth = 0.014f
             stroke.color = 0x2AFFFFFF
             canvas.drawLine(-0.250f, -0.232f, -0.160f, -0.408f, stroke)
+        }
+
+        // Windscreen wiper park line + rain streaks make the glass feel glassy.
+        if (d > 0.9f) {
+            scratchPaint.strokeWidth = 0.010f
+            scratchPaint.color = 0x55101820
+            canvas.drawLine(0.060f, -0.210f, 0.390f, -0.215f, scratchPaint)
+            scratchPaint.strokeWidth = 0.006f
+            scratchPaint.color = 0x22FFFFFF
+            for (i in 0 until 5) {
+                val gx = -0.29f + i * 0.15f
+                canvas.drawLine(gx, -0.445f, gx + 0.055f, -0.300f, scratchPaint)
+            }
+            // Dashboard top edge under the screen.
+            scratchPaint.strokeWidth = 0.018f
+            scratchPaint.color = 0xAA12171D.toInt()
+            canvas.drawLine(-0.35f, -0.198f, 0.535f, -0.198f, scratchPaint)
         }
 
         // Cabin: seat, headrest, driver and a gloved hand on the wheel.

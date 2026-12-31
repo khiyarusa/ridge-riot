@@ -163,7 +163,7 @@ class GameRenderer {
         drawParticles(canvas, world)
         carArtist.draw(
             canvas, world.car, world.terrain, world.profile,
-            showShadow = quality.shadows,
+            showShadow = true,
             braking = false,
             detail = quality.detailScale,
             time = time,
@@ -236,7 +236,7 @@ class GameRenderer {
             world.car,
             world.terrain,
             world.profile,
-            showShadow = quality.shadows,
+            showShadow = true,
             braking = brake > 0.02f,
             detail = quality.detailScale,
             time = time,
@@ -341,22 +341,35 @@ class GameRenderer {
         }
         drawSurfaceLighting(canvas, terrain, left, right)
 
-        // Layered turf / snow edge with a dark root line and bright sunlit rim.
+        // Thin, broken turf/snow edge: a dark root crevice and a narrow sunlit
+        // organic rim, kept irregular so the ground never reads as a cartoon
+        // outline around a flat fill.
         stroke.style = Paint.Style.STROKE
-        stroke.strokeCap = Paint.Cap.ROUND
-        stroke.strokeJoin = Paint.Join.ROUND
-        stroke.color = Atmosphere.darken(biome.grassDark, 0.40f)
-        stroke.strokeWidth = 0.24f
+        stroke.strokeCap = Paint.Cap.BUTT
+        stroke.strokeJoin = Paint.Join.MITER
+        stroke.color = Atmosphere.darken(biome.grassDark, 0.46f)
+        stroke.strokeWidth = 0.105f
         canvas.drawPath(surfacePath, stroke)
-        stroke.color = biome.grassDark
-        stroke.strokeWidth = 0.15f
+        stroke.color = Atmosphere.darken(biome.grassDark, 0.12f)
+        stroke.strokeWidth = 0.058f
         canvas.drawPath(surfacePath, stroke)
         stroke.color = biome.grass
-        stroke.strokeWidth = 0.085f
+        stroke.strokeWidth = 0.030f
         canvas.drawPath(surfacePath, stroke)
-        stroke.color = biome.grassLight
-        stroke.strokeWidth = 0.028f
-        canvas.drawPath(surfacePath, stroke)
+        // Broken sunlit rim clumps instead of a continuous neon line.
+        val edgeStep = (quality.terrainStep * 2.2f).coerceIn(0.45f, 0.9f)
+        var ex = floor(left / edgeStep) * edgeStep
+        while (ex < right) {
+            val h = hash01(ex * 4.13f + 6.7f)
+            if (h > 0.30f) {
+                val y1 = terrain.surfaceY(ex)
+                val y2 = terrain.surfaceY(ex + edgeStep * (0.4f + h * 0.4f))
+                stroke.strokeWidth = 0.014f + h * 0.012f
+                stroke.color = withAlpha(biome.grassLight, (80 + h * 120).toInt())
+                canvas.drawLine(ex, y1 - 0.012f, ex + edgeStep * (0.4f + h * 0.4f), y2 - 0.012f, stroke)
+            }
+            ex += edgeStep
+        }
 
         if (quality.extraEffects) {
             drawSoilTexture(canvas, terrain, left, right, cameraY, viewHeight)
@@ -445,105 +458,225 @@ class GameRenderer {
     ) {
         val biome = terrain.biome
         val bands = when {
-            quality.detailScale > 1.2f -> 6
-            quality.detailScale > 0.95f -> 5
-            quality.detailScale > 0.7f -> 4
+            quality.detailScale > 1.2f -> 7
+            quality.detailScale > 0.95f -> 6
+            quality.detailScale > 0.7f -> 5
             else -> 3
         }
-        val step = (quality.terrainStep * 3.0f).coerceIn(0.65f, 1.4f)
+        val step = (quality.terrainStep * 2.4f).coerceIn(0.55f, 1.2f)
+        // Earthy, desaturated strata palette per route: dark organic topsoil,
+        // pale silt/clay bands, iron-stained seams and cool damp base rock.
         val bandColors = when (biome) {
-            Biome.MEADOW -> intArrayOf(0xFF4A3322.toInt(), 0xFF9C7A52.toInt(), 0xFF6E4E35.toInt(), 0xFFB59267.toInt(), 0xFF3E2D21.toInt(), 0xFF7C6042.toInt())
-            Biome.DESERT -> intArrayOf(0xFF7E432C.toInt(), 0xFFD7A26B.toInt(), 0xFFA05C3A.toInt(), 0xFFE4B47C.toInt(), 0xFF693728.toInt(), 0xFFC08654.toInt())
-            Biome.SNOW -> intArrayOf(0xFF3F5264.toInt(), 0xFF8AA2B5.toInt(), 0xFF637B8F.toInt(), 0xFFAFC4D4.toInt(), 0xFF344655.toInt(), 0xFF7A93A6.toInt())
+            Biome.MEADOW -> intArrayOf(
+                0xFF3A281B.toInt(), 0xFF8C6E4D.toInt(), 0xFF5A4030.toInt(),
+                0xFFA98A62.toInt(), 0xFF473325.toInt(), 0xFF75593E.toInt(), 0xFF2F2218.toInt()
+            )
+            Biome.DESERT -> intArrayOf(
+                0xFF6F3D28.toInt(), 0xFFC6915E.toInt(), 0xFF8E5034.toInt(),
+                0xFFD8A973.toInt(), 0xFF5B3022.toInt(), 0xFFAB7448.toInt(), 0xFF4A291D.toInt()
+            )
+            Biome.SNOW -> intArrayOf(
+                0xFF344656.toInt(), 0xFF7E97AA.toInt(), 0xFF566E82.toInt(),
+                0xFF9FB7C9.toInt(), 0xFF2B3B49.toInt(), 0xFF6C8598.toInt(), 0xFF22313D.toInt()
+            )
+        }
+        val seamDark = when (biome) {
+            Biome.MEADOW -> 0xFF1C120B.toInt()
+            Biome.DESERT -> 0xFF3A1E14.toInt()
+            Biome.SNOW -> 0xFF17232E.toInt()
+        }
+        val seamLight = when (biome) {
+            Biome.MEADOW -> 0xFFE0C496.toInt()
+            Biome.DESERT -> 0xFFF2D0A0.toInt()
+            Biome.SNOW -> 0xFFDCEBF6.toInt()
         }
         canvas.save()
         canvas.clipPath(terrainPath)
+        val totalDepth = (bottom - terrain.surfaceY(left)).coerceAtLeast(2f)
+        var depthCursor = 0.42f
         for (band in 0 until bands) {
-            val depth = 0.70f + band * 1.12f
+            val thickness = (0.55f + band * 0.22f + (totalDepth * 0.055f)).coerceAtMost(totalDepth * 0.30f)
+            val yTop = depthCursor
+            val yBottom = depthCursor + thickness
+            depthCursor = yBottom
             tempPath.reset()
             var x = left
             var first = true
             while (x <= right) {
-                val wobble = sin(x * 0.21f + band * 2.1f) * (0.18f + band * 0.02f) +
-                    sin(x * 0.07f + band * 1.3f) * 0.32f +
-                    sin(x * 0.47f + band * 4.7f) * 0.07f
-                val y = terrain.surfaceY(x) + depth + wobble
-                if (first) {
-                    tempPath.moveTo(x, y)
-                    first = false
-                } else {
-                    tempPath.lineTo(x, y)
-                }
+                val jag = hash01(x * 0.73f + band * 17.1f) - 0.5f
+                val y = terrain.surfaceY(x) + yTop +
+                    sin(x * 0.19f + band * 2.1f) * 0.14f +
+                    sin(x * 0.07f + band * 1.3f) * 0.26f +
+                    jag * 0.10f
+                if (first) { tempPath.moveTo(x, y); first = false } else tempPath.lineTo(x, y)
                 x += step
             }
-            tempPath.lineTo(right, bottom)
-            tempPath.lineTo(left, bottom)
+            // Return along the bottom boundary of the strip so each stratum has
+            // real thickness instead of stacking translucent fills.
+            x = right
+            while (x >= left) {
+                val jag = hash01(x * 0.91f + band * 9.7f + 3.1f) - 0.5f
+                val y = terrain.surfaceY(x) + yBottom +
+                    sin(x * 0.17f + band * 2.6f + 0.5f) * 0.16f +
+                    sin(x * 0.05f + band * 1.1f) * 0.24f +
+                    jag * 0.12f
+                tempPath.lineTo(x, y)
+                x -= step
+            }
             tempPath.close()
-
             val color = bandColors[band % bandColors.size]
-            fill.color = withAlpha(color, (42 + band * 9).coerceAtMost(96))
+            fill.color = withAlpha(color, if (quality.detailScale > 0.8f) 232 else 200)
             canvas.drawPath(tempPath, fill)
 
-            // Thin bright seam + dark crevice give each stratum real thickness.
+            // Shadowed upper seam + sunlit lower lip sculpt each layer.
             stroke.style = Paint.Style.STROKE
-            stroke.strokeWidth = 0.018f
-            stroke.color = withAlpha(Atmosphere.lighten(color, 0.42f), 64)
+            stroke.strokeCap = Paint.Cap.BUTT
+            stroke.strokeJoin = Paint.Join.MITER
+            stroke.strokeWidth = 0.030f
+            stroke.color = withAlpha(seamDark, 180)
             canvas.drawPath(tempPath, stroke)
-            if (quality.detailScale > 0.85f) {
+            if (quality.detailScale > 0.7f) {
                 canvas.save()
-                canvas.translate(0.0f, 0.055f)
-                stroke.strokeWidth = 0.015f
-                stroke.color = withAlpha(Atmosphere.darken(color, 0.45f), 72)
+                canvas.translate(0f, thickness * 0.82f)
+                stroke.strokeWidth = 0.012f
+                stroke.color = withAlpha(seamLight, 95)
                 canvas.drawPath(tempPath, stroke)
                 canvas.restore()
             }
         }
 
-        // Long sediment veins running through the cut.
-        if (quality.detailScale > 0.75f) {
+        // Fine sedimentary laminations: alternating dark/bright beds with a
+        // slight irregular wobble, not ruler-straight lines.
+        if (quality.detailScale > 0.72f) {
+            val lanes = if (quality.detailScale > 1.05f) 18 else 11
             stroke.style = Paint.Style.STROKE
-            stroke.strokeWidth = 0.025f
-            var band = 0
-            while (band < 3) {
-                val depth = 1.7f + band * 1.55f
+            stroke.strokeCap = Paint.Cap.BUTT
+            for (lane in 0 until lanes) {
+                val depth = 0.26f + lane * (0.36f + (lane % 3) * 0.05f)
+                val bright = lane % 2 == 0
                 tempPath.reset()
                 var x = left
                 var first = true
                 while (x <= right) {
-                    val y = terrain.surfaceY(x) + depth + sin(x * 0.13f + band * 2.6f) * 0.30f
+                    val wobble = sin(x * 0.17f + lane * 1.9f) * 0.11f +
+                        sin(x * 0.51f + lane * 3.1f) * 0.030f +
+                        (hash01(x * 1.31f + lane * 7.3f) - 0.5f) * 0.045f
+                    val y = terrain.surfaceY(x) + depth + wobble
                     if (first) { tempPath.moveTo(x, y); first = false } else tempPath.lineTo(x, y)
-                    x += step * 1.6f
+                    x += step * 1.35f
                 }
-                stroke.color = withAlpha(0xFF24170E.toInt(), 38 - band * 7)
+                stroke.strokeWidth = 0.014f + (lane % 4) * 0.008f
+                stroke.color = if (bright) {
+                    withAlpha(seamLight, (34 + (lane % 4) * 12).coerceAtMost(84))
+                } else {
+                    withAlpha(seamDark, (42 + (lane % 3) * 12).coerceAtMost(88))
+                }
                 canvas.drawPath(tempPath, stroke)
-                band++
             }
         }
 
-        // Fine sedimentary laminations fill the whole cut with readable texture.
-        val lanes = if (quality.detailScale > 1.05f) 12 else 8
-        stroke.style = Paint.Style.STROKE
-        for (lane in 0 until lanes) {
-            val depth = 0.30f + lane * 0.46f
-            val bright = lane % 2 == 0
-            tempPath.reset()
-            var x = left
-            var first = true
-            while (x <= right) {
-                val wobble = sin(x * 0.17f + lane * 1.9f) * 0.12f +
-                    sin(x * 0.51f + lane * 3.1f) * 0.035f
-                val y = terrain.surfaceY(x) + depth + wobble
-                if (first) { tempPath.moveTo(x, y); first = false } else tempPath.lineTo(x, y)
-                x += step * 1.25f
+        // Erosion grooves/rills carved down the cut face: dark gouge with a
+        // lit opposite lip so they read as depth, not painted lines.
+        if (quality.detailScale > 0.78f) {
+            val rillStep = if (quality.detailScale > 1.05f) 1.9f else 2.7f
+            var rx = floor(left / rillStep) * rillStep
+            while (rx < right) {
+                val h = hash01(rx * 2.73f + 7.1f)
+                val h2 = hash01(rx * 5.19f + 1.4f)
+                val topY = terrain.surfaceY(rx) + 0.30f + h * 0.55f
+                val len = (0.65f + h2 * 1.55f).coerceAtMost(totalDepth * 0.55f)
+                val drift = (h - 0.5f) * 0.34f
+                stroke.style = Paint.Style.STROKE
+                stroke.strokeCap = Paint.Cap.ROUND
+                stroke.strokeJoin = Paint.Join.ROUND
+                stroke.strokeWidth = 0.044f + h2 * 0.026f
+                stroke.color = withAlpha(seamDark, (165 + h2 * 65).toInt())
+                tempPath.reset()
+                tempPath.moveTo(rx, topY)
+                tempPath.quadTo(rx + drift * 0.5f, topY + len * 0.48f, rx + drift, topY + len)
+                canvas.drawPath(tempPath, stroke)
+                canvas.save()
+                canvas.translate(0.045f + h2 * 0.02f, 0.012f)
+                stroke.strokeWidth = 0.014f
+                stroke.color = withAlpha(seamLight, 92)
+                canvas.drawPath(tempPath, stroke)
+                canvas.restore()
+                // Branch crack.
+                stroke.strokeWidth = 0.018f
+                stroke.color = withAlpha(seamDark, 120)
+                canvas.drawLine(
+                    rx + drift * 0.5f, topY + len * 0.48f,
+                    rx + drift * 0.5f + (h - 0.5f) * 0.33f, topY + len * 0.48f + 0.22f, stroke
+                )
+                rx += rillStep
             }
-            val tint = when (biome) {
-                Biome.MEADOW -> if (bright) 0xFFD5B584.toInt() else 0xFF231810.toInt()
-                Biome.DESERT -> if (bright) 0xFFF0C891.toInt() else 0xFF6A3E25.toInt()
-                Biome.SNOW -> if (bright) 0xFFD7E5EF.toInt() else 0xFF2A3A48.toInt()
+        }
+
+        // Embedded angular rock chunks in the cut face: faceted polygons with a
+        // cast shadow, lit sunward facet and dark underside.
+        if (quality.detailScale > 0.68f) {
+            val rockSpacing = if (quality.detailScale > 1.05f) 1.45f else 1.95f
+            var chunkX = floor(left / rockSpacing) * rockSpacing
+            while (chunkX < right) {
+                val h = hash01(chunkX * 4.61f + 6.9f)
+                val h2 = hash01(chunkX * 1.39f + 3.3f)
+                if (h > 0.34f) {
+                    val cy = terrain.surfaceY(chunkX) + 0.55f + h2 * (totalDepth * 0.62f)
+                    if (cy < bottom) {
+                        val cw = (0.11f + h * 0.17f) * (0.8f + quality.detailScale * 0.25f)
+                        val ch = cw * (0.58f + h2 * 0.36f)
+                        val base = when (biome) {
+                            Biome.MEADOW -> 0xFF6F6152.toInt()
+                            Biome.DESERT -> 0xFFA97850.toInt()
+                            Biome.SNOW -> 0xFF6B8294.toInt()
+                        }
+                        // Soft cast shadow down-left.
+                        fill.color = withAlpha(0xFF070504.toInt(), 135)
+                        canvas.save()
+                        canvas.translate(chunkX - cw * 0.34f, cy + ch * 0.42f)
+                        canvas.scale(1.45f, 0.52f)
+                        canvas.drawCircle(0f, 0f, cw, fill)
+                        canvas.restore()
+                        // Base polygon (6 vertices, deterministic).
+                        tempPath.reset()
+                        for (v in 0 until 6) {
+                            val a = v * (2f * PI.toFloat() / 6f) + h * 2.4f
+                            val rr = cw * (0.82f + hash01(chunkX * (v + 1.7f) + v * 3.1f) * 0.26f)
+                            val px = chunkX + kotlin.math.cos(a) * rr
+                            val py = cy + kotlin.math.sin(a) * rr * (ch / cw)
+                            if (v == 0) tempPath.moveTo(px, py) else tempPath.lineTo(px, py)
+                        }
+                        tempPath.close()
+                        fill.color = withAlpha(Atmosphere.darken(base, 0.34f), 236)
+                        canvas.drawPath(tempPath, fill)
+                        // Sunlit upper-right facet.
+                        tempPath.reset()
+                        tempPath.moveTo(chunkX - cw * 0.42f, cy - ch * 0.10f)
+                        tempPath.lineTo(chunkX - cw * 0.12f, cy - ch * 0.68f)
+                        tempPath.lineTo(chunkX + cw * 0.54f, cy - ch * 0.52f)
+                        tempPath.lineTo(chunkX + cw * 0.76f, cy - ch * 0.04f)
+                        tempPath.lineTo(chunkX + cw * 0.16f, cy + ch * 0.18f)
+                        tempPath.close()
+                        fill.color = withAlpha(Atmosphere.lighten(base, 0.20f), 236)
+                        canvas.drawPath(tempPath, fill)
+                        // Bright crown bevel.
+                        fill.color = withAlpha(Atmosphere.lighten(base, 0.48f), 195)
+                        tempPath.reset()
+                        tempPath.moveTo(chunkX - cw * 0.08f, cy - ch * 0.62f)
+                        tempPath.lineTo(chunkX + cw * 0.50f, cy - ch * 0.48f)
+                        tempPath.lineTo(chunkX + cw * 0.62f, cy - ch * 0.22f)
+                        tempPath.lineTo(chunkX + cw * 0.10f, cy - ch * 0.36f)
+                        tempPath.close()
+                        canvas.drawPath(tempPath, fill)
+                        // Fracture line across the rock.
+                        stroke.style = Paint.Style.STROKE
+                        stroke.strokeWidth = 0.014f
+                        stroke.color = withAlpha(0xFF17120D.toInt(), 155)
+                        canvas.drawLine(chunkX - cw * 0.18f, cy - ch * 0.50f, chunkX + cw * 0.16f, cy + ch * 0.18f, stroke)
+                    }
+                }
+                chunkX += rockSpacing
             }
-            stroke.strokeWidth = 0.025f + (lane % 3) * 0.012f
-            stroke.color = withAlpha(tint, (30 + (lane % 4) * 10 + if (bright) 8 else 0).coerceAtMost(72))
-            canvas.drawPath(tempPath, stroke)
         }
         canvas.restore()
     }
@@ -705,7 +838,7 @@ class GameRenderer {
         // Full-depth granular grain: 2D deterministic speckles so the entire
         // earth cross-section reads as real soil, not a smooth gradient.
         if (quality.detailScale > 0.6f) {
-            val cell = if (quality.detailScale > 1.05f) 0.30f else 0.44f
+            val cell = if (quality.detailScale > 1.05f) 0.14f else if (quality.detailScale > 0.85f) 0.19f else 0.32f
             val cols = ((right - left) / cell).toInt() + 1
             val rows = ((viewHeight + 1.5f) / cell).toInt() + 1
             for (col in 0 until cols) {
@@ -713,25 +846,45 @@ class GameRenderer {
                 val surf = terrain.surfaceY(wx)
                 for (row in 0 until rows) {
                     val h = hash01(wx * 7.13f + row * 3.71f + 1.7f)
-                    if (h < 0.40f) continue
+                    if (h < 0.20f) continue
                     val h2 = hash01(wx * 2.27f + row * 9.13f + 4.3f)
                     val wy = surf + 0.30f + row * cell + h2 * cell * 0.9f
                     if (wy < top || wy > bottom) continue
-                    val size = (0.015f + hash01(wx + row * 1.7f) * 0.055f) * (0.7f + quality.detailScale * 0.38f)
-                    val light = h > 0.78f
+                    val size = (0.010f + hash01(wx + row * 1.7f) * 0.042f) * (0.7f + quality.detailScale * 0.38f)
+                    val light = h > 0.74f
                     val color = when (biome) {
-                        Biome.MEADOW -> if (light) 0xFFB99A6E.toInt() else 0xFF35241A.toInt()
-                        Biome.DESERT -> if (light) 0xFFE9C18C.toInt() else 0xFF7B4B2D.toInt()
-                        Biome.SNOW -> if (light) 0xFFD9E6F0.toInt() else 0xFF2F4254.toInt()
+                        Biome.MEADOW -> if (light) 0xFFC6A77A.toInt() else 0xFF281A11.toInt()
+                        Biome.DESERT -> if (light) 0xFFF0CA95.toInt() else 0xFF6E4128.toInt()
+                        Biome.SNOW -> if (light) 0xFFE4EFF8.toInt() else 0xFF293A4A.toInt()
                     }
-                    fill.color = withAlpha(color, (48 + h * 74).toInt().coerceAtMost(150))
-                    if (h2 > 0.72f) {
-                        canvas.drawOval(wx - size * 0.8f, wy - size * 0.5f, wx + size * 0.8f, wy + size * 0.45f, fill)
-                        fill.color = withAlpha(0xFFFFF0D4.toInt(), (20 + h * 30).toInt())
-                        canvas.drawOval(wx, wy - size * 0.45f, wx + size * 0.65f, wy - size * 0.12f, fill)
-                    } else {
-                        canvas.drawOval(wx - size * 0.55f, wy - size * 0.4f, wx + size * 0.55f, wy + size * 0.35f, fill)
+                    // Angular grit/hatch strokes: tiny broken slivers at varied
+                    // angles instead of round cartoon dots.
+                    val angle = hash01(wx * 3.1f + row * 5.7f) * PI.toFloat()
+                    val dx = kotlin.math.cos(angle) * size * 1.55f
+                    val dy = kotlin.math.sin(angle) * size * 0.85f
+                    stroke.style = Paint.Style.STROKE
+                    stroke.strokeCap = Paint.Cap.BUTT
+                    stroke.strokeWidth = 0.012f + h * 0.024f
+                    stroke.color = withAlpha(color, (70 + h * 100).toInt().coerceAtMost(195))
+                    canvas.drawLine(wx - dx, wy - dy, wx + dx, wy + dy, stroke)
+                    if (h2 > 0.58f) {
+                        stroke.strokeWidth = 0.009f
+                        stroke.color = withAlpha(0xFFFFF0D4.toInt(), (34 + h * 44).toInt())
+                        canvas.drawLine(
+                            wx - dx * 0.2f + 0.01f, wy - dy * 0.2f - 0.012f,
+                            wx + dx * 0.85f + 0.01f, wy + dy * 0.85f - 0.012f, stroke
+                        )
                     }
+                    // Second offset mineral fleck fills the inter-grain gaps.
+                    val angle2 = angle + 1.15f
+                    val sx2 = kotlin.math.cos(angle2) * size * 0.9f
+                    val sy2 = kotlin.math.sin(angle2) * size * 0.55f
+                    stroke.strokeWidth = 0.010f + (1f - h) * 0.016f
+                    stroke.color = withAlpha(
+                        if (h2 > 0.5f) color else 0xFFFFF0D4.toInt(),
+                        (40 + h2 * 62).toInt()
+                    )
+                    canvas.drawLine(wx + 0.03f - sx2, wy + 0.025f - sy2, wx + 0.03f + sx2, wy + 0.025f + sy2, stroke)
                 }
             }
         }
@@ -765,34 +918,156 @@ class GameRenderer {
             }
         }
 
-        // Medium embedded rocks scattered through the soil, each with a soft
-        // contact shadow and sunlit crown.
+        // Medium embedded angular stones scattered through the soil: faceted
+        // polygons with a cast shadow, lit face and fracture, not round dots.
         if (quality.detailScale > 0.65f) {
             var chunkX = floor(left / 1.75f) * 1.75f
             while (chunkX < right) {
                 val h = hash01(chunkX * 4.61f + 6.9f)
                 val h2 = hash01(chunkX * 1.39f + 3.3f)
-                if (h > 0.42f) {
+                if (h > 0.40f) {
                     val cy = terrain.surfaceY(chunkX) + 0.45f + h2 * (viewHeight * 0.62f)
                     if (cy in top..bottom) {
                         val cw = (0.075f + h * 0.12f) * (0.8f + quality.detailScale * 0.25f)
                         val ch = cw * (0.55f + h2 * 0.35f)
-                        fill.color = withAlpha(0x55000000, 120)
-                        canvas.drawOval(chunkX - cw * 1.25f, cy - ch * 0.15f, chunkX + cw * 0.85f, cy + ch * 1.05f, fill)
                         val rockBase = when (biome) {
                             Biome.MEADOW -> 0xFF75665A.toInt()
                             Biome.DESERT -> 0xFFB07E56.toInt()
                             Biome.SNOW -> 0xFF72899C.toInt()
                         }
-                        fill.color = withAlpha(Atmosphere.darken(rockBase, 0.22f), 220)
-                        canvas.drawOval(chunkX - cw, cy - ch * 0.72f, chunkX + cw, cy + ch * 0.72f, fill)
-                        fill.color = withAlpha(rockBase, 225)
-                        canvas.drawOval(chunkX - cw * 0.88f, cy - ch * 0.78f, chunkX + cw * 0.78f, cy + ch * 0.30f, fill)
-                        fill.color = withAlpha(Atmosphere.lighten(rockBase, 0.35f), 200)
-                        canvas.drawOval(chunkX - cw * 0.35f, cy - ch * 0.68f, chunkX + cw * 0.62f, cy - ch * 0.24f, fill)
+                        // Grounded cast shadow lower-left.
+                        fill.color = withAlpha(0xFF070504.toInt(), 120)
+                        canvas.save()
+                        canvas.translate(chunkX - cw * 0.30f, cy + ch * 0.40f)
+                        canvas.scale(1.35f, 0.40f)
+                        canvas.drawCircle(0f, 0f, cw, fill)
+                        canvas.restore()
+                        // Dark base shard.
+                        tempPath.reset()
+                        tempPath.moveTo(chunkX - cw, cy + ch * 0.15f)
+                        tempPath.lineTo(chunkX - cw * 0.62f, cy - ch * 0.62f)
+                        tempPath.lineTo(chunkX + cw * 0.10f, cy - ch * 0.78f)
+                        tempPath.lineTo(chunkX + cw * 0.78f, cy - ch * 0.30f)
+                        tempPath.lineTo(chunkX + cw * 0.90f, cy + ch * 0.28f)
+                        tempPath.lineTo(chunkX + cw * 0.10f, cy + ch * 0.66f)
+                        tempPath.lineTo(chunkX - cw * 0.55f, cy + ch * 0.52f)
+                        tempPath.close()
+                        fill.color = withAlpha(Atmosphere.darken(rockBase, 0.28f), 228)
+                        canvas.drawPath(tempPath, fill)
+                        // Sunlit upper-right facet.
+                        tempPath.reset()
+                        tempPath.moveTo(chunkX - cw * 0.55f, cy - ch * 0.52f)
+                        tempPath.lineTo(chunkX + cw * 0.10f, cy - ch * 0.75f)
+                        tempPath.lineTo(chunkX + cw * 0.74f, cy - ch * 0.28f)
+                        tempPath.lineTo(chunkX + cw * 0.22f, cy - ch * 0.06f)
+                        tempPath.lineTo(chunkX - cw * 0.42f, cy - ch * 0.12f)
+                        tempPath.close()
+                        fill.color = withAlpha(Atmosphere.lighten(rockBase, 0.22f), 224)
+                        canvas.drawPath(tempPath, fill)
+                        // Glinting crown edge.
+                        fill.color = withAlpha(Atmosphere.lighten(rockBase, 0.50f), 180)
+                        tempPath.reset()
+                        tempPath.moveTo(chunkX - cw * 0.05f, cy - ch * 0.62f)
+                        tempPath.lineTo(chunkX + cw * 0.56f, cy - ch * 0.30f)
+                        tempPath.lineTo(chunkX + cw * 0.34f, cy - ch * 0.16f)
+                        tempPath.lineTo(chunkX - cw * 0.20f, cy - ch * 0.42f)
+                        tempPath.close()
+                        canvas.drawPath(tempPath, fill)
+                        if (h2 > 0.55f) {
+                            stroke.style = Paint.Style.STROKE
+                            stroke.strokeWidth = 0.013f
+                            stroke.color = withAlpha(0xFF17120D.toInt(), 145)
+                            canvas.drawLine(chunkX - cw * 0.12f, cy - ch * 0.55f, chunkX + cw * 0.12f, cy + ch * 0.38f, stroke)
+                        }
                     }
                 }
                 chunkX += 1.75f
+            }
+        }
+
+        // Macro angular rock chips + chipped aggregate for close-up readings:
+        // each chip has a dark cast face and a sunlit upper facet.
+        if (quality.detailScale > 0.9f) {
+            val chipCols = ((right - left) / 0.55f).toInt() + 1
+            val chipRows = ((viewHeight + 1.5f) / 0.34f).toInt() + 1
+            val chipBaseX = floor(left / 0.55f) * 0.55f
+            for (col in 0 until chipCols) {
+                val wx = chipBaseX + col * 0.55f
+                val surf = terrain.surfaceY(wx)
+                for (row in 0 until chipRows) {
+                    val h = hash01(wx * 5.73f + row * 4.19f + 2.3f)
+                    if (h < 0.55f) continue
+                    val h2 = hash01(wx * 2.11f + row * 8.63f + 6.1f)
+                    val wy = surf + 0.25f + row * 0.34f + h2 * 0.26f
+                    if (wy < top || wy > bottom) continue
+                    val cw = (0.026f + h * 0.052f) * (0.7f + quality.detailScale * 0.35f)
+                    val ch = cw * (0.52f + h2 * 0.38f)
+                    val base = when (biome) {
+                        Biome.MEADOW -> if (h2 > 0.5f) 0xFF86745E.toInt() else 0xFF4A3A2A.toInt()
+                        Biome.DESERT -> if (h2 > 0.5f) 0xFFCBA070.toInt() else 0xFF7A4F31.toInt()
+                        Biome.SNOW -> if (h2 > 0.5f) 0xFFB9CAD8.toInt() else 0xFF43586B.toInt()
+                    }
+                    // Cast shadow lower-left.
+                    fill.color = withAlpha(0xFF070504.toInt(), 150)
+                    canvas.save()
+                    canvas.translate(wx - cw * 0.32f, wy + ch * 0.32f)
+                    canvas.scale(1.4f, 0.52f)
+                    canvas.drawCircle(0f, 0f, cw, fill)
+                    canvas.restore()
+                    // Angular chip body.
+                    tempPath.reset()
+                    tempPath.moveTo(wx - cw, wy + ch * 0.10f)
+                    tempPath.lineTo(wx - cw * 0.52f, wy - ch * 0.56f)
+                    tempPath.lineTo(wx + cw * 0.30f, wy - ch * 0.72f)
+                    tempPath.lineTo(wx + cw * 0.92f, wy - ch * 0.08f)
+                    tempPath.lineTo(wx + cw * 0.42f, wy + ch * 0.58f)
+                    tempPath.lineTo(wx - cw * 0.46f, wy + ch * 0.48f)
+                    tempPath.close()
+                    fill.color = withAlpha(Atmosphere.darken(base, 0.24f), 235)
+                    canvas.drawPath(tempPath, fill)
+                    // Lit facet.
+                    tempPath.reset()
+                    tempPath.moveTo(wx - cw * 0.42f, wy - ch * 0.42f)
+                    tempPath.lineTo(wx + cw * 0.28f, wy - ch * 0.66f)
+                    tempPath.lineTo(wx + cw * 0.80f, wy - ch * 0.10f)
+                    tempPath.lineTo(wx + cw * 0.20f, wy + ch * 0.10f)
+                    tempPath.close()
+                    fill.color = withAlpha(Atmosphere.lighten(base, 0.32f), 235)
+                    canvas.drawPath(tempPath, fill)
+                    stroke.style = Paint.Style.STROKE
+                    stroke.strokeCap = Paint.Cap.BUTT
+                    stroke.strokeWidth = 0.008f
+                    stroke.color = withAlpha(0xFFFFF4DE.toInt(), 120)
+                    canvas.drawLine(wx - cw * 0.28f, wy - ch * 0.40f, wx + cw * 0.48f, wy - ch * 0.24f, stroke)
+                }
+            }
+            // Long jagged erosion grooves/fractures cutting across the cut face.
+            var grooveX = floor(left / 0.95f) * 0.95f
+            while (grooveX < right) {
+                val g = hash01(grooveX * 3.91f + 7.3f)
+                val g2 = hash01(grooveX * 1.57f + 2.9f)
+                if (g > 0.35f) {
+                    val startY = terrain.surfaceY(grooveX) + 0.35f + g2 * 0.6f
+                    val len = 0.55f + g * 1.3f
+                    stroke.style = Paint.Style.STROKE
+                    stroke.strokeCap = Paint.Cap.BUTT
+                    stroke.strokeJoin = Paint.Join.MITER
+                    stroke.strokeWidth = 0.035f + g2 * 0.025f
+                    stroke.color = withAlpha(0xFF120C08.toInt(), 175)
+                    tempPath.reset()
+                    tempPath.moveTo(grooveX, startY)
+                    tempPath.lineTo(grooveX + 0.10f * (g2 - 0.5f), startY + len * 0.35f)
+                    tempPath.lineTo(grooveX - 0.06f, startY + len * 0.68f)
+                    tempPath.lineTo(grooveX + 0.14f * (g - 0.5f), startY + len)
+                    canvas.drawPath(tempPath, stroke)
+                    canvas.save()
+                    canvas.translate(0.045f, 0.022f)
+                    stroke.strokeWidth = 0.014f
+                    stroke.color = withAlpha(0xFFFFEDD0.toInt(), 105)
+                    canvas.drawPath(tempPath, stroke)
+                    canvas.restore()
+                }
+                grooveX += 0.95f
             }
         }
 
@@ -1016,59 +1291,89 @@ class GameRenderer {
             x += 0.46f
         }
 
-        // Embedded rocks, now with a shaded base and a lit crown.
+        // Surface outcrops and boulders: angular fractured rock polygons with
+        // cast shadows, sunlit facets, dark cracks and lichen/snow caps.
         var rockX = floor(left / 4.6f) * 4.6f
         while (rockX < right) {
             val h = hash01(rockX * 3.17f + 9.2f)
-            if (h > 0.46f) {
+            if (h > 0.40f) {
                 val surface = terrain.surfaceY(rockX)
-                val size = (0.09f + h * 0.20f) * (0.85f + quality.propScale * 0.20f)
+                val size = (0.11f + h * 0.24f) * (0.85f + quality.propScale * 0.20f)
+                val rockBase = when (biome) {
+                    Biome.SNOW -> 0xFF72828F.toInt()
+                    Biome.DESERT -> 0xFF8F6241.toInt()
+                    else -> 0xFF6E6257.toInt()
+                }
                 fill.shader = null
-                // Soft grounded shadow cast toward the lower-left (away from the sun).
-                fill.color = withAlpha(0x55000000, 180)
-                canvas.drawOval(
-                    rockX - size * 1.32f, surface + size * 0.16f,
-                    rockX + size * 0.92f, surface + size * 0.58f,
-                    fill
-                )
-                fill.color = withAlpha(0x33000000, 120)
-                canvas.drawOval(
-                    rockX - size * 1.05f, surface + size * 0.20f,
-                    rockX + size * 1.05f, surface + size * 0.48f,
-                    fill
-                )
-                fill.color = when (biome) {
-                    Biome.SNOW -> 0xFF8D9EAB.toInt()
-                    Biome.DESERT -> 0xFF9C6E48.toInt()
-                    else -> 0xFF7C7064.toInt()
+                // Long cast shadow down-left (away from upper-right sun).
+                fill.color = withAlpha(0xFF050403.toInt(), 165)
+                canvas.save()
+                canvas.translate(rockX - size * 0.48f, surface + size * 0.24f)
+                canvas.rotate(-4f)
+                canvas.scale(1.55f, 0.30f)
+                canvas.drawCircle(0f, 0f, size, fill)
+                canvas.restore()
+                // Base rock mass (7-sided irregular polygon).
+                tempPath.reset()
+                val rocks = 7
+                for (v in 0 until rocks) {
+                    val a = PI.toFloat() * (0.95f + v * 1.72f / rocks)
+                    val variant = 0.82f + hash01(rockX * (v + 2.3f) + v * 5.1f) * 0.32f
+                    val rx = rockX + kotlin.math.cos(a) * size * variant
+                    val ry = surface + size * 0.12f + kotlin.math.sin(a) * size * 0.62f * variant
+                    if (v == 0) tempPath.moveTo(rx, ry) else tempPath.lineTo(rx, ry)
                 }
-                canvas.drawOval(
-                    rockX - size, surface - size * 0.62f,
-                    rockX + size, surface + size * 0.40f,
-                    fill
-                )
-                fill.color = when (biome) {
-                    Biome.SNOW -> 0xFFD7E2EA.toInt()
-                    Biome.DESERT -> 0xFFCFA175.toInt()
-                    else -> 0xFFA2947F.toInt()
-                }
-                canvas.drawOval(
-                    rockX - size * 0.62f, surface - size * 0.58f,
-                    rockX + size * 0.32f, surface - size * 0.12f,
-                    fill
-                )
+                tempPath.close()
+                fill.color = withAlpha(Atmosphere.darken(rockBase, 0.30f), 242)
+                canvas.drawPath(tempPath, fill)
+                // Shadowed lower-left facet.
+                fill.color = withAlpha(Atmosphere.darken(rockBase, 0.44f), 220)
+                tempPath.reset()
+                tempPath.moveTo(rockX - size * 0.94f, surface + size * 0.05f)
+                tempPath.lineTo(rockX - size * 0.52f, surface - size * 0.32f)
+                tempPath.lineTo(rockX - size * 0.08f, surface + size * 0.22f)
+                tempPath.lineTo(rockX - size * 0.46f, surface + size * 0.56f)
+                tempPath.close()
+                canvas.drawPath(tempPath, fill)
+                // Main sunlit facet.
+                fill.color = withAlpha(Atmosphere.lighten(rockBase, 0.16f), 240)
+                tempPath.reset()
+                tempPath.moveTo(rockX - size * 0.52f, surface - size * 0.32f)
+                tempPath.lineTo(rockX + size * 0.12f, surface - size * 0.58f)
+                tempPath.lineTo(rockX + size * 0.88f, surface - size * 0.16f)
+                tempPath.lineTo(rockX + size * 0.42f, surface + size * 0.24f)
+                tempPath.lineTo(rockX - size * 0.08f, surface + size * 0.22f)
+                tempPath.close()
+                canvas.drawPath(tempPath, fill)
+                // Bright crown plane.
+                fill.color = withAlpha(Atmosphere.lighten(rockBase, 0.44f), 205)
+                tempPath.reset()
+                tempPath.moveTo(rockX - size * 0.30f, surface - size * 0.38f)
+                tempPath.lineTo(rockX + size * 0.12f, surface - size * 0.55f)
+                tempPath.lineTo(rockX + size * 0.66f, surface - size * 0.20f)
+                tempPath.lineTo(rockX + size * 0.20f, surface - size * 0.10f)
+                tempPath.close()
+                canvas.drawPath(tempPath, fill)
+                // Fracture lines.
+                stroke.style = Paint.Style.STROKE
+                stroke.strokeCap = Paint.Cap.ROUND
+                stroke.strokeWidth = 0.014f
+                stroke.color = withAlpha(0xFF15110D.toInt(), 165)
+                canvas.drawLine(rockX - size * 0.08f, surface - size * 0.46f, rockX + size * 0.10f, surface + size * 0.34f, stroke)
+                canvas.drawLine(rockX - size * 0.02f, surface + size * 0.02f, rockX + size * 0.46f, surface - size * 0.08f, stroke)
                 if (biome == Biome.SNOW) {
-                    fill.color = 0xE8FFFFFF.toInt()
-                    canvas.drawOval(
-                        rockX - size * 0.80f, surface - size * 0.68f,
-                        rockX + size * 0.55f, surface - size * 0.36f,
-                        fill
-                    )
-                }
-                if (biome == Biome.MEADOW && d > 0.9f) {
+                    fill.color = 0xE8F7FCFF.toInt()
+                    tempPath.reset()
+                    tempPath.moveTo(rockX - size * 0.38f, surface - size * 0.44f)
+                    tempPath.lineTo(rockX + size * 0.14f, surface - size * 0.66f)
+                    tempPath.lineTo(rockX + size * 0.76f, surface - size * 0.22f)
+                    tempPath.lineTo(rockX + size * 0.30f, surface - size * 0.28f)
+                    tempPath.close()
+                    canvas.drawPath(tempPath, fill)
+                } else if (biome == Biome.MEADOW && d > 0.9f) {
                     fill.color = 0x884E7A2E.toInt()
-                    canvas.drawCircle(rockX + size * 0.35f, surface - size * 0.10f, size * 0.16f, fill)
-                    canvas.drawCircle(rockX + size * 0.55f, surface - size * 0.02f, size * 0.10f, fill)
+                    canvas.drawOval(rockX + size * 0.18f, surface - size * 0.18f, rockX + size * 0.46f, surface + size * 0.02f, fill)
+                    canvas.drawOval(rockX + size * 0.44f, surface - size * 0.06f, rockX + size * 0.62f, surface + size * 0.08f, fill)
                 }
             }
             rockX += 4.6f
@@ -2086,13 +2391,18 @@ class GameRenderer {
     }
 
     private fun drawCrashOverlay(canvas: Canvas, world: GameWorld, width: Float, height: Float) {
-        drawOverlayBackdrop(canvas, width, height)
+        // Light global dim only: the crashed car must stay clearly visible on
+        // the left/centre of the screen while the cause panel sits on the right.
+        fill.shader = null
+        fill.color = 0x40071018
+        canvas.drawRect(0f, 0f, width, height, fill)
 
-        val panelW = min(width * 0.66f, height * 1.24f)
-        val panelH = height * 0.60f
-        val left = (width - panelW) / 2f
+        val panelW = min(width * 0.47f, height * 0.78f)
+        val panelH = height * 0.80f
+        val left = width - panelW - height * 0.025f
         val right = left + panelW
-        val top = height * 0.105f
+        val top = height * 0.10f
+        val panelCx = left + panelW / 2f
 
         rect.set(left, top, right, top + panelH)
         fill.color = 0xEB0B141C.toInt()
@@ -2107,7 +2417,7 @@ class GameRenderer {
         textBlack.textSize = height * 0.082f
         canvas.drawText(
             Fa.text(if (outOfFuel) "سوخت تموم شد!" else "داغون شدی!"),
-            width / 2f, top + panelH * 0.135f, textBlack
+            panelCx, top + panelH * 0.135f, textBlack
         )
 
         val reason = when (world.crashCause) {
@@ -2132,33 +2442,33 @@ class GameRenderer {
         text.textSize = height * 0.027f
         text.color = 0xCCBFE0EE.toInt()
         fitFa(text, reason, panelW * 0.88f, height * 0.027f, height * 0.019f)
-        canvas.drawText(Fa.text(reason), width / 2f, top + panelH * 0.205f, text)
+        canvas.drawText(Fa.text(reason), panelCx, top + panelH * 0.205f, text)
 
         text.color = 0x99BFE0EE.toInt()
         text.textSize = height * 0.026f
-        canvas.drawText(Fa.text("این دور رفت"), width / 2f, top + panelH * 0.290f, text)
+        canvas.drawText(Fa.text("این دور رفت"), panelCx, top + panelH * 0.290f, text)
 
         textBlack.color = Color.WHITE
         textBlack.textAlign = Paint.Align.CENTER
         textBlack.textSize = height * 0.085f
         val distanceText = Fa.number(world.distance.toInt())
         fitText(textBlack, distanceText, panelW * 0.58f, height * 0.085f, height * 0.052f)
-        canvas.drawText(distanceText, width / 2f - height * 0.010f, top + panelH * 0.400f, textBlack)
+        canvas.drawText(distanceText, panelCx - height * 0.010f, top + panelH * 0.400f, textBlack)
         val distanceWidth = textBlack.measureText(distanceText)
         textMedium.color = ICE
         textMedium.textAlign = Paint.Align.LEFT
         textMedium.textSize = height * 0.032f
-        canvas.drawText(Fa.text("متر"), width / 2f - height * 0.010f + distanceWidth + height * 0.016f, top + panelH * 0.390f, textMedium)
+        canvas.drawText(Fa.text("متر"), panelCx - height * 0.010f + distanceWidth + height * 0.016f, top + panelH * 0.390f, textMedium)
 
         if (world.newRecord) {
             val pulse = 0.5f + 0.5f * sin(world.elapsed * 4.2f)
-            rect.set(width / 2f - panelW * 0.20f, top + panelH * 0.425f, width / 2f + panelW * 0.20f, top + panelH * 0.475f)
+            rect.set(panelCx - panelW * 0.20f, top + panelH * 0.425f, panelCx + panelW * 0.20f, top + panelH * 0.475f)
             fill.color = Color.argb((70 + pulse * 60).toInt(), 124, 255, 178)
             canvas.drawRoundRect(rect, rect.height() * 0.5f, rect.height() * 0.5f, fill)
             textBold.color = MINT
             textBold.textAlign = Paint.Align.CENTER
             textBold.textSize = height * 0.030f
-            canvas.drawText(Fa.text("رکورد جدید! حالشو ببر"), width / 2f, top + panelH * 0.462f, textBold)
+            canvas.drawText(Fa.text("رکورد جدید! حالشو ببر"), panelCx, top + panelH * 0.462f, textBold)
         } else {
             text.color = 0xFFFFD180.toInt()
             text.textAlign = Paint.Align.CENTER
@@ -2170,7 +2480,7 @@ class GameRenderer {
                         "Your best is ${Fa.number(world.bestDistance.toInt())} m; so close."
                     )
                 ),
-                width / 2f,
+                panelCx,
                 top + panelH * 0.458f,
                 text
             )
@@ -2180,7 +2490,7 @@ class GameRenderer {
         val statsInner = panelW * 0.90f
         val chipW = statsInner / 3f
         val chipH = height * 0.070f
-        val statsLeft = width / 2f - statsInner / 2f
+        val statsLeft = panelCx - statsInner / 2f
         drawStatChip(canvas, statsLeft, statsTop, chipW, chipH, "سکه جمع‌شده", Fa.number(world.pickupCoins), GOLD, height)
         drawStatChip(canvas, statsLeft + chipW, statsTop, chipW, chipH, "جایزه", Fa.number(world.bonusCoins), 0xFFFFD180.toInt(), height)
         drawStatChip(canvas, statsLeft + chipW * 2f, statsTop, chipW, chipH, "حرکات", Fa.number(world.trickCount), CORAL, height)
@@ -2199,7 +2509,7 @@ class GameRenderer {
                     "Peak ${Fa.number(world.topSpeedKmh.toInt())} km/h • time ${Fa.decimal(world.crashAt.coerceAtLeast(0f), 1)} s"
                 )
             ),
-            width / 2f,
+            panelCx,
             top + panelH * 0.755f,
             text
         )
@@ -2210,7 +2520,7 @@ class GameRenderer {
             text.color = MINT
             canvas.drawText(
                 Fa.text("هدف محیط رو زدی! جایزه‌ش رو گرفتی."),
-                width / 2f,
+                panelCx,
                 top + panelH * 0.955f,
                 text
             )
@@ -2224,7 +2534,7 @@ class GameRenderer {
                         "${Fa.number(remaining.toInt())} m short of the biome reward"
                     )
                 ),
-                width / 2f,
+                panelCx,
                 top + panelH * 0.955f,
                 text
             )
@@ -2244,7 +2554,7 @@ class GameRenderer {
         text.textSize = height * 0.023f
         canvas.drawText(
             Fa.text("نکته: تو هوا با گاز دماغه را بالا و با ترمز پایین بیاور؛ فرود صاف جایزه دارد."),
-            width / 2f,
+            panelCx,
             height * 0.925f,
             text
         )
