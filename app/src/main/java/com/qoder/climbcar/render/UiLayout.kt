@@ -218,23 +218,24 @@ object UiLayout {
             contentTop + height * 0.078f
         )
 
-        // Settings: 2x2 quality chips plus full-width auto chip on the right.
+        // Settings: 3x2 quality chips (5 presets) plus full-width auto chip.
         val settingsCol = contentWidth * 0.40f
         val qualityLeft = contentRight - settingsCol
         val qualityRight = contentRight
         val qualityTop = height * 0.205f
-        val chipW = (qualityRight - qualityLeft - height * 0.016f) / 2f
-        val chipH = height * 0.080f
-        val qualityChips = ArrayList<RectF>(5)
-        for (i in 0 until 4) {
-            val col = i % 2
-            val row = i / 2
-            val left = qualityRight - (col + 1) * chipW - col * height * 0.016f
-            val top = qualityTop + row * (chipH + height * 0.014f)
+        val qGap = height * 0.010f
+        val chipW = (qualityRight - qualityLeft - qGap * 2f) / 3f
+        val chipH = height * 0.070f
+        val qualityChips = ArrayList<RectF>(6)
+        for (i in 0 until 5) {
+            val col = i % 3
+            val row = i / 3
+            val left = qualityRight - (col + 1) * chipW - col * qGap
+            val top = qualityTop + row * (chipH + qGap)
             qualityChips.add(RectF(left, top, left + chipW, top + chipH))
         }
-        val autoTop = qualityTop + 2f * (chipH + height * 0.014f)
-        qualityChips.add(RectF(qualityLeft, autoTop, qualityRight, autoTop + height * 0.062f))
+        val autoTop = qualityTop + 2f * (chipH + qGap)
+        qualityChips.add(RectF(qualityLeft, autoTop, qualityRight, autoTop + height * 0.055f))
 
         // Settings: 2x3 accessibility chips under the graphics column.
         val a11yTop = height * 0.505f

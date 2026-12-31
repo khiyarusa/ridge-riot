@@ -157,6 +157,7 @@ class Stage02RenderTest {
             assertEquals(8, menu.cosmeticButtons.size)
             assertEquals(6, menu.a11yChips.size)
             assertEquals(6, menu.editorButtons.size)
+            assertEquals(6, menu.qualityChips.size)
         }
     }
 

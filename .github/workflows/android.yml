@@ -79,6 +79,13 @@ jobs:
           print(f'release_apk={apk[0]} bytes={size}')
           if size > 2 * 1024 * 1024:
               print('FAIL release APK >2.0MB'); ok = False
+          import zipfile
+          with zipfile.ZipFile(apk[0]) as zf:
+              names = set(zf.namelist())
+          if 'assets/baseline-prof.txt' not in names:
+              print('FAIL baseline profile asset missing from release APK'); ok = False
+          else:
+              print('baseline_profile=assets/baseline-prof.txt bytes=' + str(len(names)))
           package = open('package.txt').read().strip()
           print(f'package={package}')
           if package != 'com.qoder.climbcar':

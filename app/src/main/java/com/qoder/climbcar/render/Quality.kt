@@ -23,6 +23,22 @@ enum class QualityLevel(
     val extraEffects: Boolean,
     val targetFrameMs: Long
 ) {
+    ULTRA_LIGHT(
+        id = 4,
+        label = "فوق‌سبک",
+        description = "فوق‌سبک؛ ۲ لایه آسمان، بدون ذره و بدون سایه.",
+        particleScale = 0.18f,
+        weatherScale = 0.18f,
+        terrainStep = 0.82f,
+        backdropLayers = 2,
+        propScale = 0.35f,
+        detailScale = 0.30f,
+        trackLimit = 0,
+        gradeStrength = 0.18f,
+        shadows = false,
+        extraEffects = false,
+        targetFrameMs = 25L
+    ),
     LOW(
         id = 0,
         label = "سبک",
@@ -96,11 +112,16 @@ enum class QualityLevel(
          * Sensible first launch preset.  Low-RAM flags and the heap ceiling are the
          * best cheap signals available without pulling in a device database.
          */
+        /** 120 Hz display path: HIGH/ULTRA can request 8.3 ms frame budget. */
+        fun supports120(level: QualityLevel, displayHz: Float): Boolean =
+            displayHz >= 110f && level.targetFrameMs <= 16L
+
         fun autoDetect(
             isLowRamDevice: Boolean,
             maxMemoryMb: Int,
             smallestScreenPx: Int
         ): QualityLevel = when {
+            maxMemoryMb in 1..96 || smallestScreenPx in 1..479 -> ULTRA_LIGHT
             isLowRamDevice || maxMemoryMb in 1..150 || smallestScreenPx in 1..719 -> LOW
             maxMemoryMb in 1..235 || smallestScreenPx in 1..1079 -> BALANCED
             smallestScreenPx >= 1080 -> HIGH

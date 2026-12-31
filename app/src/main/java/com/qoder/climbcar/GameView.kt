@@ -56,7 +56,9 @@ import com.qoder.climbcar.game.Terrain
 import com.qoder.climbcar.game.Tuning
 import com.qoder.climbcar.game.UpgradePart
 import com.qoder.climbcar.render.Fa
+import com.qoder.climbcar.game.PerformanceTelemetry
 import com.qoder.climbcar.render.Fonts
+import com.qoder.climbcar.render.FrameGovernor
 import com.qoder.climbcar.render.GameRenderer
 import com.qoder.climbcar.render.MenuData
 import com.qoder.climbcar.render.MenuRenderer
@@ -155,6 +157,10 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     private var padGas = 0f
     private var padBrake = 0f
     private val colorFilterPaint = Paint()
+    private val frameGovernor = FrameGovernor()
+    private val telemetry = PerformanceTelemetry()
+    private val createdNanos = System.nanoTime()
+    private var firstFrameMarked = false
 
     @Volatile
     private var selectedBiome = Biome.MEADOW
@@ -256,6 +262,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         isFocusable = true
         isFocusableInTouchMode = true
         editorTrack = store.customTracks().lastOrNull() ?: CustomTrack.defaultTrack(store.selectedBiome)
+        frameGovernor.displayHz = detectRefreshRate()
     }
 
     private val listener = object : GameListener {
@@ -582,8 +589,23 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
             }
 
             val elapsedMs = (System.nanoTime() - frameStart) / 1_000_000L
-            val budget = if (screen == Screen.GAME) quality.targetFrameMs else 16L
-            val sleepMs = budget - elapsedMs
+            if (!firstFrameMarked) {
+                firstFrameMarked = true
+                telemetry.markStartup((System.nanoTime() - createdNanos) / 1_000_000L)
+            }
+            telemetry.recordFrame(elapsedMs.toFloat())
+            val action = frameGovernor.observe(elapsedMs, quality, qualityAuto && screen == Screen.GAME)
+            if (action != 0) {
+                val values = QualityLevel.values()
+                val idx = (values.indexOf(quality) + action).coerceIn(0, values.lastIndex)
+                quality = values[idx]
+                applyQuality()
+            }
+            val sleepMs = if (screen == Screen.GAME) {
+                frameGovernor.sleepMs(elapsedMs, quality)
+            } else {
+                (16L - elapsedMs).coerceAtLeast(0L)
+            }
             if (sleepMs > 0L) {
                 try {
                     Thread.sleep(sleepMs)
@@ -1023,7 +1045,7 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
     }
 
     private fun selectQuality(index: Int) {
-        if (index == 4) {
+        if (index == 5) {
             qualityAuto = true
             store.qualityId = -1
             quality = detectQuality()
@@ -1065,6 +1087,17 @@ class GameView(context: Context) : SurfaceView(context), SurfaceHolder.Callback,
         store.accessibility = next
         applyAccessibility()
         attractDirty = true
+    }
+
+    @Suppress("DEPRECATION")
+    private fun detectRefreshRate(): Float {
+        return try {
+            val activity = context as? Activity
+            val hz = activity?.windowManager?.defaultDisplay?.refreshRate ?: 60f
+            if (hz.isFinite() && hz > 30f) hz else 60f
+        } catch (_: Throwable) {
+            60f
+        }
     }
 
     private fun detectQuality(): QualityLevel {

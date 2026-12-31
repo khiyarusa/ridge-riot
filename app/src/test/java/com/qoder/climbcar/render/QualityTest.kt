@@ -38,13 +38,17 @@ class QualityTest {
             assertTrue(levels[i].gradeStrength >= levels[i - 1].gradeStrength)
         }
         assertTrue(QualityLevel.LOW.trackLimit == 0)
+        assertTrue(QualityLevel.ULTRA_LIGHT.trackLimit == 0)
+        assertTrue(QualityLevel.ULTRA_LIGHT.detailScale < QualityLevel.LOW.detailScale)
     }
 
     @Test
-    fun lowIsTheOnlyPresetWithoutShadowsAndExtras() {
+    fun lowAndUltraLightAreTheOnlyPresetsWithoutShadowsAndExtras() {
         assertFalse(QualityLevel.LOW.shadows)
         assertFalse(QualityLevel.LOW.extraEffects)
-        QualityLevel.values().filter { it != QualityLevel.LOW }.forEach {
+        assertFalse(QualityLevel.ULTRA_LIGHT.shadows)
+        assertFalse(QualityLevel.ULTRA_LIGHT.extraEffects)
+        QualityLevel.values().filter { it != QualityLevel.LOW && it != QualityLevel.ULTRA_LIGHT }.forEach {
             assertTrue(it.shadows)
             assertTrue(it.extraEffects)
         }

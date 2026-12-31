@@ -2472,7 +2472,7 @@ class MenuRenderer {
         drawGlass(canvas, leftPanel, height * 0.022f, GOLD, height)
         val qualityLeft = layout.qualityChips[0].left.coerceAtMost(layout.qualityChips[1].left)
         val qualityRight = layout.qualityChips[1].right
-        val rightPanel = RectF(qualityLeft, contentTop + height * 0.056f, qualityRight, layout.qualityChips[4].bottom + height * 0.018f)
+        val rightPanel = RectF(qualityLeft, contentTop + height * 0.056f, qualityRight, layout.qualityChips[5].bottom + height * 0.018f)
         drawGlass(canvas, rightPanel, height * 0.022f, 0xFF9BE7FF.toInt(), height)
 
         textBold.textAlign = Paint.Align.RIGHT
@@ -2562,7 +2562,7 @@ class MenuRenderer {
             text
         )
 
-        for (i in 0 until 4) {
+        for (i in 0 until 5) {
             val chip = layout.qualityChips[i]
             val level = QualityLevel.values()[i]
             val selected = if (data.qualityAuto) false else data.quality.id == level.id
@@ -2606,7 +2606,7 @@ class MenuRenderer {
             text.color = if (active) GOLD else 0x99CFE4F1.toInt()
             canvas.drawText(Fa.text(a11yLabels[i].second), chip.centerX(), chip.centerY() + chip.height() * 0.28f, text)
         }
-        val autoChip = layout.qualityChips[4]
+        val autoChip = layout.qualityChips[5]
         drawQualityChip(
             canvas,
             autoChip,
@@ -2625,7 +2625,7 @@ class MenuRenderer {
         canvas.drawText(
             Fa.text("تغییر گرافیک همون لحظه اعمال می‌شه."),
             layout.qualityChips[2].centerX(),
-            layout.qualityChips[4].bottom + height * 0.032f,
+            layout.qualityChips[5].bottom + height * 0.032f,
             text
         )
     }

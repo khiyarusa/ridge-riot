@@ -49,6 +49,9 @@ android {
             System.getProperty("ridge.native.lib")?.let { lib ->
                 it.systemProperty("ridge.native.lib", lib)
             }
+            it.testLogging {
+                showStandardStreams = true
+            }
         }
     }
 }

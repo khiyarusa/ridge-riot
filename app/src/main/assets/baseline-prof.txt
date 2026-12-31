@@ -1,0 +1,33 @@
+# Ridge Riot baseline profile rules (Stage 11, offline packaged copy).
+# Startup path + first run: menu shell, attract world, physics, terrain, renderer.
+HSPLcom/qoder/climbcar/MainActivity;->onCreate(Landroid/os/Bundle;)V
+HSPLcom/qoder/climbcar/MainActivity;->onResume()V
+HSPLcom/qoder/climbcar/GameView;-><init>(Landroid/content/Context;)V
+HSPLcom/qoder/climbcar/GameView;->run()V
+HSPLcom/qoder/climbcar/GameView;->startGame()V
+HSPLcom/qoder/climbcar/GameView;->handleMenuTap(FF)V
+HSPLcom/qoder/climbcar/GameView;->onTouchEvent(Landroid/view/MotionEvent;)Z
+HSPLcom/qoder/climbcar/ProgressStore;-><init>(Landroid/content/Context;)V
+HSPLcom/qoder/climbcar/ProgressStore;->playerStats()Lcom/qoder/climbcar/game/PlayerStats;
+SPLcom/qoder/climbcar/ProgressStore;->tuningFor(Ljava/lang/String;)Lcom/qoder/climbcar/game/Tuning;
+SPLcom/qoder/climbcar/ProgressStore;->recordRunEnd(FFIIFFLcom/qoder/climbcar/game/Biome;Lcom/qoder/climbcar/game/GameMode;Ljava/lang/String;Lcom/qoder/climbcar/game/GhostRun;)Z
+HSPLcom/qoder/climbcar/game/GameWorld;-><init>(Lcom/qoder/climbcar/game/Terrain;Lcom/qoder/climbcar/game/CarProfile;Lcom/qoder/climbcar/game/Tuning;Lcom/qoder/climbcar/game/CarCosmetics;Lcom/qoder/climbcar/game/DriverCosmetics;Lcom/qoder/climbcar/game/GameMode;)V
+HSPLcom/qoder/climbcar/game/GameWorld;->startRun()V
+HSPLcom/qoder/climbcar/game/GameWorld;->update(FFFFF)V
+HSPLcom/qoder/climbcar/game/GameWorld;->simulateStep(FF)V
+Lcom/qoder/climbcar/game/GameWorld;->collectCoins()V
+Lcom/qoder/climbcar/game/GameWorld;->emitParticles(FFF)V
+Lcom/qoder/climbcar/game/GameWorld;->updateCamera(F)V
+SPLcom/qoder/climbcar/game/Car;->update(FFF)V
+SPLcom/qoder/climbcar/game/Car;->reset(F)V
+SPLcom/qoder/climbcar/game/Terrain;->surfaceY(F)F
+SPLcom/qoder/climbcar/game/Terrain;->slopeAt(F)F
+SPLcom/qoder/climbcar/game/Terrain;->surfaceKindAt(F)Lcom/qoder/climbcar/game/SurfaceKind;
+SPLcom/qoder/climbcar/game/DriveMath;->rpmForWheelOmega(FFI)F
+HSPLcom/qoder/climbcar/render/GameRenderer;->draw(Landroid/graphics/Canvas;Lcom/qoder/climbcar/game/GameWorld;FFFFFFLjava/lang/String;Ljava/lang/String;Lcom/qoder/climbcar/render/QualityLevel;F)V
+SPLcom/qoder/climbcar/render/GameRenderer;->drawTerrain(Landroid/graphics/Canvas;Lcom/qoder/climbcar/game/Terrain;FFFF)V
+SPLcom/qoder/climbcar/render/CarArtist;->draw(Landroid/graphics/Canvas;Lcom/qoder/climbcar/game/Car;Lcom/qoder/climbcar/game/Terrain;Lcom/qoder/climbcar/game/CarProfile;ZZFFLcom/qoder/climbcar/game/Tuning;Lcom/qoder/climbcar/game/CarCosmetics;Lcom/qoder/climbcar/game/DriverCosmetics;)V
+SPLcom/qoder/climbcar/render/Backdrop;->drawSky(Landroid/graphics/Canvas;Lcom/qoder/climbcar/game/Biome;FFFFFFIFLcom/qoder/climbcar/game/DayPhase;)V
+HSPLcom/qoder/climbcar/render/MenuRenderer;->draw(Landroid/graphics/Canvas;Lcom/qoder/climbcar/render/MenuData;FFFFLcom/qoder/climbcar/game/GameWorld;)V
+SPLcom/qoder/climbcar/render/HudRenderer;->drawHud(Landroid/graphics/Canvas;Lcom/qoder/climbcar/game/GameWorld;FFFFF)V
+SPLcom/qoder/climbcar/render/Foreground;->draw(Landroid/graphics/Canvas;Lcom/qoder/climbcar/game/Biome;FFFFFFF)V
