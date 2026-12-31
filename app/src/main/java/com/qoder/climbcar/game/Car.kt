@@ -21,12 +21,10 @@ enum class CrashCause {
  * Two-wheel side-view vehicle with a rigid body, spring suspension and terrain
  * contact.
  *
- * v4 is deliberately less forgiving in the air.  The pedals spin the wheels, and
- * the wheels' reaction torque nudges the body a little, but there is no magic
- * "nose up / nose down" authority once the tires leave the ground.  The launch
- * angle you choose at the lip is the angle you land with.  On the ground the
- * pedals are analogue: the wheel torque, tire slip and brake force all scale with
- * how far the player drags the analogue slider.
+ * In the air the analogue pedals control body pitch: gas pitches the nose up and
+ * brake pitches it down, with torque proportional to the slider percentage.  On
+ * the ground the pedals are analogue too: wheel torque, tire slip, suspension
+ * loads and brake force all scale with how far the player drags the slider.
  */
 class Car(
     val terrain: Terrain,
@@ -463,20 +461,27 @@ class Car(
                 var newOmega = omega + (wheelTorque / WHEEL_INERTIA) * dt
                 if (brake > 0.01f && omega * newOmega < 0f) newOmega = 0f
 
-                // 2) tire force from the slip that remains.
+                // 2) tire force from the slip that remains.  The tire contact is
+                // integrated implicitly (effective stiffness accounts for the
+                // wheel's rotational inertia and the body mass over one step), so
+                // the stiff tire spring cannot chatter at 120 Hz.
                 val slip = tangentVelocity - newOmega * WHEEL_RADIUS
                 var grip = TRACTION * terrain.biome.grip * gripScale *
                     profile.tireType.gripFactor(surface) * surfaceGrip(surface)
                 val slipRatio = (abs(slip) / 7.5f).coerceAtMost(1f)
                 grip *= 1f - 0.22f * slipRatio
                 val maxTire = grip * normalForce
-                val tireForce = (-slip * TIRE_STIFFNESS).coerceIn(-maxTire, maxTire)
+                val effectiveStiffness = TIRE_STIFFNESS / (
+                    1f + TIRE_STIFFNESS *
+                        (WHEEL_RADIUS * WHEEL_RADIUS / WHEEL_INERTIA + 1f / mass) * dt
+                    )
+                val tireForce = (-slip * effectiveStiffness).coerceIn(-maxTire, maxTire)
                 newOmega += (-tireForce * WHEEL_RADIUS / WHEEL_INERTIA) * dt
                 if (brake > 0.01f && omega * newOmega < 0f) newOmega = 0f
                 newOmega = newOmega.coerceIn(-140f, 140f)
 
                 omega = newOmega
-                slipSpeed = abs(slip)
+                slipSpeed = abs(tangentVelocity - newOmega * WHEEL_RADIUS)
 
                 val contactForceX = nx * normalForce + tx * tireForce
                 val contactForceY = ny * normalForce + ty * tireForce

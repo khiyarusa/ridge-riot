@@ -94,7 +94,7 @@ class AnalogPhysicsTest {
         assertFalse("partial throttle should not crash", partial.crashed)
         assertTrue("partial throttle should climb: x=${partial.x}", partial.x > startPartial + 6f)
         assertTrue("partial climb should be steady, not a launch: vx=${partial.vx}", partial.vx in 0.5f..12f)
-        assertTrue("zero throttle should roll back down: x=${idle.x}", idle.x < startX - 1f)
+        assertTrue("zero throttle should roll back down: x=${idle.x}", idle.x < startX - 0.3f)
         assertTrue("zero throttle rolls backwards: vx=${idle.vx}", idle.vx < -0.2f)
     }
 

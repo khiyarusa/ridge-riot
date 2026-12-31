@@ -594,6 +594,9 @@ class GameWorld(
         cameraY = car.y - viewHeight * 0.45f
     }
 
+    /** Hard-follow the car immediately (used after teleporting in evidence scenes). */
+    fun snapCameraToCar() = snapCamera()
+
     private fun updateTrackMarks(dt: Float) {
         if (trackLimit <= 0) {
             if (trackMarks.isNotEmpty()) trackMarks.clear()
@@ -690,7 +693,7 @@ class GameWorld(
             // Wheelspin smoke/dust plume is directly proportional to contact slip.
             if (slip > 2.2f) {
                 val strength = min(1f, slip / 11f)
-                val plume = 1 + (strength * 2.4f).toInt()
+                val plume = 2 + (strength * 3.2f).toInt()
                 for (k in 0 until plume) {
                     addParticle(
                         wheel.x - 0.10f - random.nextFloat() * 0.22f,
@@ -698,7 +701,7 @@ class GameWorld(
                         -1.2f - strength * 3.4f + random.nextFloat() * 1.6f,
                         -0.35f - random.nextFloat() * (1.0f + strength * 1.4f),
                         0.45f + random.nextFloat() * 0.5f,
-                        0.055f + random.nextFloat() * (0.05f + strength * 0.10f),
+                        0.065f + random.nextFloat() * (0.065f + strength * 0.12f),
                         if (isGrass && random.nextFloat() < 0.4f) KIND_GRASS else KIND_DUST
                     )
                 }

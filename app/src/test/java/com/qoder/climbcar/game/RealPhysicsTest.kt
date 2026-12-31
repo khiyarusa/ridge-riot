@@ -119,6 +119,9 @@ class RealPhysicsTest {
         assertTrue("braking front load must exceed rear: front=$brakeFront rear=$brakeRear",
             brakeFront > brakeRear)
         assertTrue("braking decelerates: $brakeX", brakeX < -0.5f)
+        println("PHYS_EVIDENCE body_pitch accel=${"%.3f".format(accel.bodyPitch)} brake=${"%.3f".format(brake.bodyPitch)}")
+        assertTrue("acceleration squats rear (bodyPitch negative): ${accel.bodyPitch}", accel.bodyPitch < -0.02f)
+        assertTrue("braking dives nose (bodyPitch positive): ${brake.bodyPitch}", brake.bodyPitch > 0.02f)
     }
 
     @Test
@@ -185,6 +188,7 @@ class RealPhysicsTest {
         assertTrue(t4.gripScale > 1.15f && t4.suspensionScale > 1.2f && t4.fuelCapacity > 140f && t4.fuelBurn < 0.8f)
     }
 
+
     private fun burn(gas: Float): Float {
         var fuel = 100f
         val dt = 1f / 60f
@@ -199,6 +203,73 @@ class RealPhysicsTest {
             }
         }
         return 100f - fuel
+    }
+
+    @Test
+    fun perWheelSuspensionCompressesIndependently() {
+        // Angle +0.45 rad drops the front wheel toward the ground while the rear
+        // wheel stays well above it: only the front should compress.
+        val frontOnly = Car(terrain, 4f).apply {
+            teleport(4f, terrain.surfaceY(4f) - 0.916f, 0.45f, 0f, 0f)
+        }
+        frontOnly.update(1f / 120f, 0f, 0f)
+        println("PHYS_EVIDENCE per_wheel_front frontComp=${"%.4f".format(frontOnly.frontCompression)} " +
+            "rearComp=${"%.4f".format(frontOnly.rearCompression)} fg=${frontOnly.frontGrounded} rg=${frontOnly.rearGrounded}")
+        assertTrue("front wheel should compress", frontOnly.frontCompression > 0.01f)
+        assertTrue("rear wheel should stay uncompressed", frontOnly.rearCompression < 0.001f)
+        assertTrue(frontOnly.frontGrounded && !frontOnly.rearGrounded)
+
+        val rearOnly = Car(terrain, 4f).apply {
+            teleport(4f, terrain.surfaceY(4f) - 0.916f, -0.45f, 0f, 0f)
+        }
+        rearOnly.update(1f / 120f, 0f, 0f)
+        println("PHYS_EVIDENCE per_wheel_rear rearComp=${"%.4f".format(rearOnly.rearCompression)} " +
+            "frontComp=${"%.4f".format(rearOnly.frontCompression)} rg=${rearOnly.rearGrounded} fg=${rearOnly.frontGrounded}")
+        assertTrue("rear wheel should compress", rearOnly.rearCompression > 0.01f)
+        assertTrue("front wheel should stay uncompressed", rearOnly.frontCompression < 0.001f)
+        assertTrue(rearOnly.rearGrounded && !rearOnly.frontGrounded)
+    }
+
+    @Test
+    fun wheelspinEmitsMoreDustParticlesThanFeatheredClimb() {
+        fun dustCount(gas: Float): Pair<Int, Float> {
+            val world = GameWorld(terrain, CarProfile.CORAL)
+            world.startRun()
+            world.particleScale = 1f
+            world.car.teleport(230f, terrain.surfaceY(230f) - Car.WHEEL_Y - Car.WHEEL_RADIUS, 0f, 4f, 0f)
+            var maxSlip = 0f
+            repeat(240) {
+                world.update(1f / 120f, gas, 0f, 18f, 8f)
+                maxSlip = maxOf(maxSlip, world.car.rearSlipSpeed, world.car.frontSlipSpeed)
+            }
+            return world.particles.size to maxSlip
+        }
+        val (lowCount, lowSlip) = dustCount(0.40f)
+        val (highCount, highSlip) = dustCount(1.0f)
+        println("PHYS_EVIDENCE dust_proportional low_slip=${"%.2f".format(lowSlip)} low_particles=$lowCount " +
+            "high_slip=${"%.2f".format(highSlip)} high_particles=$highCount")
+        assertTrue("high throttle should spin more: high=$highSlip low=$lowSlip", highSlip > lowSlip * 1.3f)
+        assertTrue("high wheelspin should emit more particles: high=$highCount low=$lowCount", highCount > lowCount)
+    }
+
+    @Test
+    fun threeRoutesHaveDistinctSurfaceLogicAndGrip() {
+        val rosters = Biome.values().associateWith { biome ->
+            val t = Terrain(2024 + biome.seedOffset, biome)
+            val kinds = (0..1200).map { t.surfaceKindAt(it.toFloat()) }.toSet()
+            kinds
+        }
+        println("PHYS_EVIDENCE routes " + rosters.entries.joinToString(" | ") { (b, k) ->
+            "${b.id}:grip=${b.grip} goal=${b.goalDistance}m kinds=${k.joinToString(","){it.name}}"
+        })
+        val meadow = rosters[Biome.MEADOW]!!
+        val desert = rosters[Biome.DESERT]!!
+        val snow = rosters[Biome.SNOW]!!
+        assertTrue(meadow.containsAll(setOf(SurfaceKind.GRASS, SurfaceKind.DIRT)))
+        assertTrue(desert.containsAll(setOf(SurfaceKind.SAND, SurfaceKind.ROCK)))
+        assertTrue(snow.containsAll(setOf(SurfaceKind.ICE, SurfaceKind.ROCK)))
+        assertTrue(Biome.MEADOW.grip > Biome.DESERT.grip && Biome.DESERT.grip > Biome.SNOW.grip)
+        assertTrue(Biome.MEADOW.goalDistance < Biome.DESERT.goalDistance && Biome.DESERT.goalDistance < Biome.SNOW.goalDistance)
     }
 
     @Test

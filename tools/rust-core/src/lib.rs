@@ -454,12 +454,18 @@ pub fn car_step(s: &mut [f32], p: &Params, dt: f32, gas_input: f32, brake_input:
             let slip_ratio = (slip.abs() / 7.5).min(1.0);
             grip *= 1.0 - 0.22 * slip_ratio;
             let max_tire = grip * normal_force;
-            let tire_force = (-slip * TIRE_STIFFNESS).clamp(-max_tire, max_tire);
+            // Implicit tire contact: account for wheel inertia and body mass
+            // over this step so the stiff tire spring cannot chatter at 120 Hz.
+            let effective_stiffness = TIRE_STIFFNESS / (
+                1.0 + TIRE_STIFFNESS *
+                    (WHEEL_RADIUS * WHEEL_RADIUS / WHEEL_INERTIA + 1.0 / p.mass) * dt
+                );
+            let tire_force = (-slip * effective_stiffness).clamp(-max_tire, max_tire);
             new_omega += (-tire_force * WHEEL_RADIUS / WHEEL_INERTIA) * dt;
             if brake > 0.01 && omega * new_omega < 0.0 { new_omega = 0.0; }
             new_omega = new_omega.clamp(-140.0, 140.0);
             omega = new_omega;
-            slip_speed = slip.abs();
+            slip_speed = (tangent_velocity - new_omega * WHEEL_RADIUS).abs();
             let cfx = nx * normal_force + tx * tire_force;
             let cfy = ny * normal_force + ty * tire_force;
             force_x += cfx; force_y += cfy;
