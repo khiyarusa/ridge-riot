@@ -170,7 +170,7 @@ class MenuRenderer {
         liveWorld: GameWorld? = null
     ) {
         ensureFonts()
-        if (liveWorld != null) {
+        if (liveWorld != null && data.tab == MenuTab.HOME) {
             // The title screen is literally the game running behind the UI.
             liveRenderer.drawAttract(canvas, liveWorld, width, height, 0.62f, data.quality)
             val scrim = LinearGradient(
@@ -182,6 +182,8 @@ class MenuRenderer {
             fill.shader = scrim
             canvas.drawRect(0f, 0f, width, height, fill)
             fill.shader = null
+        } else if (data.tab == MenuTab.GARAGE) {
+            drawGarageBackdrop(canvas, data, width, height, time)
         } else {
             backdrop.drawSky(
                 canvas, data.biome, width, height, time, 0f,
@@ -193,6 +195,16 @@ class MenuRenderer {
                 canvas, data.biome, width, height, time, time * 8f,
                 data.quality.detailScale * 0.85f
             )
+            if (data.tab != MenuTab.HOME) {
+                fill.shader = LinearGradient(
+                    0f, 0f, 0f, height,
+                    intArrayOf(0x99071018.toInt(), 0x66071018, 0x99071018.toInt()),
+                    floatArrayOf(0f, 0.5f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                canvas.drawRect(0f, 0f, width, height, fill)
+                fill.shader = null
+            }
         }
         drawAmbient(canvas, data, width, height, time)
 
@@ -813,6 +825,78 @@ class MenuRenderer {
         }
     }
 
+    private fun drawGarageBackdrop(
+        canvas: Canvas,
+        data: MenuData,
+        width: Float,
+        height: Float,
+        time: Float
+    ) {
+        fill.shader = LinearGradient(
+            0f, 0f, 0f, height,
+            intArrayOf(0xFF0B1520.toInt(), 0xFF12212D.toInt(), 0xFF071018.toInt()),
+            floatArrayOf(0f, 0.55f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, 0f, width, height, fill)
+        fill.shader = null
+
+        // Back wall panels and shelf lines.
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeWidth = max(1f, height * 0.0014f)
+        stroke.color = 0x14FFFFFF
+        val panelStep = width / 9f
+        var px = 0f
+        while (px <= width) {
+            canvas.drawLine(px, height * 0.10f, px, height * 0.72f, stroke)
+            px += panelStep
+        }
+        canvas.drawLine(0f, height * 0.30f, width, height * 0.30f, stroke)
+        canvas.drawLine(0f, height * 0.54f, width, height * 0.54f, stroke)
+
+        // Overhead showroom light cones.
+        val beam = RadialGradient(
+            width * 0.58f, height * 0.28f, height * 0.62f,
+            intArrayOf(withAlpha(data.profile.bodyLight, 0x38), withAlpha(data.profile.body, 0x14), 0x00000000),
+            floatArrayOf(0f, 0.5f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        fill.shader = beam
+        canvas.drawRect(0f, 0f, width, height * 0.82f, fill)
+        fill.shader = null
+        val sweep = 0.5f + 0.5f * sin(time * 0.7f)
+        val beamX = width * (0.52f + 0.06f * sin(time * 0.35f))
+        fill.color = withAlpha(data.profile.bodyLight, (10 + sweep * 8).toInt())
+        tempPath.reset()
+        tempPath.moveTo(beamX, 0f)
+        tempPath.lineTo(width * 0.94f, height * 0.78f)
+        tempPath.lineTo(width * 0.22f, height * 0.78f)
+        tempPath.close()
+        canvas.drawPath(tempPath, fill)
+
+        // Polished floor with perspective lines and reflection.
+        val floorTop = height * 0.66f
+        fill.shader = LinearGradient(
+            0f, floorTop, 0f, height,
+            intArrayOf(0xFF142430.toInt(), 0xFF0A141C.toInt()),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawRect(0f, floorTop, width, height, fill)
+        fill.shader = null
+        stroke.strokeWidth = max(1f, height * 0.0016f)
+        stroke.color = withAlpha(data.profile.bodyLight, 0x26)
+        canvas.drawLine(0f, floorTop, width, floorTop, stroke)
+        for (i in -4..4) {
+            val x = width * 0.58f + i * width * 0.13f
+            stroke.color = 0x10FFFFFF
+            canvas.drawLine(width * 0.58f + i * width * 0.025f, floorTop, x, height, stroke)
+        }
+        fill.color = withAlpha(data.profile.body, 0x18)
+        rect.set(width * 0.36f, floorTop, width * 0.80f, height)
+        canvas.drawRect(rect, fill)
+    }
+
     // ---------------------------------------------------------------- garage
 
     private fun drawGarage(
@@ -1321,16 +1405,17 @@ class MenuRenderer {
             textBold
         )
         val lastBadges = data.achievements.filter { it.unlocked }.takeLast(3).reversed()
-        val badgeRadius = height * 0.024f
-        var badgeCx = badgesCard.right - height * 0.045f
+        val badgeRadius = height * 0.018f
+        val badgeCy = badgesCard.top + height * 0.078f
+        var badgeCx = badgesCard.right - height * 0.040f
         for (state in lastBadges) {
             fill.color = withAlpha(GOLD, 0x33)
-            canvas.drawCircle(badgeCx, badgesCard.top + height * 0.100f, badgeRadius * 1.35f, fill)
+            canvas.drawCircle(badgeCx, badgeCy, badgeRadius * 1.25f, fill)
             textBold.textAlign = Paint.Align.CENTER
             textBold.textSize = badgeRadius * 0.85f
             textBold.color = GOLD
-            canvas.drawText(Fa.text(state.def.badge), badgeCx, badgesCard.top + height * 0.108f, textBold)
-            badgeCx -= badgeRadius * 3.6f
+            canvas.drawText(Fa.text(state.def.badge), badgeCx, badgeCy + badgeRadius * 0.30f, textBold)
+            badgeCx -= badgeRadius * 3.5f
         }
         if (lastBadges.isEmpty()) {
             text.textAlign = Paint.Align.RIGHT
@@ -1339,7 +1424,7 @@ class MenuRenderer {
             canvas.drawText(
                 Fa.text("هنوز هیچ نشانی نداری؛ اولین ۱۰۰ متر رو بزن."),
                 badgesCard.right - height * 0.020f,
-                badgesCard.top + height * 0.100f,
+                badgeCy + height * 0.006f,
                 text
             )
         }
@@ -1355,7 +1440,7 @@ class MenuRenderer {
                 )
             ),
             badgesCard.right - height * 0.020f,
-            badgesCard.bottom - height * 0.030f,
+            badgesCard.bottom - height * 0.016f,
             text
         )
     }
@@ -1527,6 +1612,14 @@ class MenuRenderer {
         val contentRight = width - margin
         val contentTop = height * 0.140f
         val leftColRight = contentLeft + (contentRight - contentLeft) * 0.46f
+
+        // Readable backing plates for the two settings columns.
+        val leftPanel = RectF(contentLeft, contentTop + height * 0.056f, leftColRight, layout.resetProgress.bottom + height * 0.018f)
+        drawGlass(canvas, leftPanel, height * 0.022f, GOLD, height)
+        val qualityLeft = layout.qualityChips[0].left.coerceAtMost(layout.qualityChips[1].left)
+        val qualityRight = layout.qualityChips[1].right
+        val rightPanel = RectF(qualityLeft, contentTop + height * 0.056f, qualityRight, layout.qualityChips[4].bottom + height * 0.018f)
+        drawGlass(canvas, rightPanel, height * 0.022f, 0xFF9BE7FF.toInt(), height)
 
         textBold.textAlign = Paint.Align.RIGHT
         textBold.textSize = height * 0.030f
