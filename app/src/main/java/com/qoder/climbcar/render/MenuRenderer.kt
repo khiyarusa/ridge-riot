@@ -129,6 +129,7 @@ class MenuRenderer {
     private val starPath = Path()
 
     private val backdrop = Backdrop()
+    private val foreground = Foreground()
     private val carArtist = CarArtist()
     private val previewTerrain = Terrain()
     private val previewCar = Car(previewTerrain).apply {
@@ -162,6 +163,10 @@ class MenuRenderer {
         )
         backdrop.drawColorGrade(canvas, data.biome, width, height, data.quality.gradeStrength * 0.55f)
         backdrop.drawWeather(canvas, data.biome, width, height, time, data.quality.weatherScale)
+        foreground.draw(
+            canvas, data.biome, width, height, time, time * 8f,
+            data.quality.detailScale * 0.85f
+        )
         drawAmbient(canvas, data, width, height, time)
 
         val layout = menuLayout(width, height)
@@ -900,13 +905,48 @@ class MenuRenderer {
         )
 
         val pad = r.width() * 0.05f
-        canvas.save()
         val carScale = r.width() * 0.78f
         val carY = r.top + r.height() * 0.26f
+        if (selected) {
+            // Garage turntable: soft floor pool, two rings and a slow specular sweep.
+            val ringCx = r.centerX()
+            val ringCy = carY + carScale * 0.14f
+            fill.shader = null
+            fill.color = withAlpha(profile.bodyLight, 0x22)
+            canvas.drawOval(ringCx - carScale * 0.62f, ringCy - carScale * 0.12f, ringCx + carScale * 0.62f, ringCy + carScale * 0.16f, fill)
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeWidth = max(1.5f, height * 0.0022f)
+            stroke.color = withAlpha(GOLD, 0x66)
+            rect.set(ringCx - carScale * 0.56f, ringCy - carScale * 0.11f, ringCx + carScale * 0.56f, ringCy + carScale * 0.14f)
+            canvas.drawOval(rect, stroke)
+            stroke.color = withAlpha(GOLD, 0xCC)
+            stroke.strokeWidth = max(2f, height * 0.003f)
+            val sweep = (time * 46f) % 360f
+            canvas.drawArc(rect, sweep, 54f, false, stroke)
+            canvas.drawArc(rect, sweep + 180f, 34f, false, stroke)
+        }
+        canvas.save()
         canvas.translate(r.centerX(), carY)
         val bob = sin(time * 1.4f + profile.ordinal) * height * 0.003f
         canvas.translate(0f, bob)
+        if (selected && detail > 0.9f) {
+            canvas.rotate(sin(time * 1.8f) * 1.2f)
+        }
         carArtist.drawBadge(canvas, profile, 0f, 0f, carScale, detail)
+        // A subtle moving gloss band across the bodywork.
+        val glossX = ((time * 0.38f + profile.ordinal * 0.19f) % 1.4f - 0.2f) * carScale * 2f
+        fill.shader = LinearGradient(
+            glossX, -carScale, glossX + carScale * 0.22f, carScale,
+            intArrayOf(0x00FFFFFF, 0x22FFFFFF, 0x00FFFFFF),
+            null,
+            Shader.TileMode.CLAMP
+        )
+        rect.set(-carScale * 0.95f, -carScale * 0.62f, carScale * 0.95f, carScale * 0.32f)
+        canvas.save()
+        canvas.clipRect(rect)
+        canvas.drawRect(rect, fill)
+        canvas.restore()
+        fill.shader = null
         canvas.restore()
 
         textBold.textAlign = Paint.Align.CENTER

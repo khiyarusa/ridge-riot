@@ -8,6 +8,7 @@ import com.qoder.climbcar.game.DriveMath
 import com.qoder.climbcar.i18n.Loc
 import com.qoder.climbcar.game.GameState
 import com.qoder.climbcar.game.GameWorld
+import com.qoder.climbcar.game.SurfaceKind
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.max
@@ -80,6 +81,7 @@ class HudRenderer {
         drawPauseButton(canvas, layout.pause, height)
         drawCoinPill(canvas, world, layout, height, pad)
         drawSpeedChip(canvas, world, height, pad)
+        drawSurfaceChip(canvas, world, height, pad)
         drawDistancePanel(canvas, world, width, height, pad)
 
         if (world.state == GameState.RUNNING && world.car.isAirborne) {
@@ -240,6 +242,16 @@ class HudRenderer {
         canvas.drawCircle(coinX, coinY, pillHeight * 0.27f, fill)
         fill.color = 0xFFFFE29A.toInt()
         canvas.drawCircle(coinX, coinY, pillHeight * 0.16f, fill)
+        // Slow specular glint orbiting the coin so the currency pill feels alive.
+        val glint = (world.elapsed * 0.9f) % 1f
+        val glintAngle = glint * 6.2831855f - 1.5707964f
+        fill.color = 0xCCFFFFFF.toInt()
+        canvas.drawCircle(
+            coinX + kotlin.math.cos(glintAngle) * pillHeight * 0.21f,
+            coinY + sin(glintAngle) * pillHeight * 0.21f,
+            pillHeight * 0.045f,
+            fill
+        )
 
         val coinText = Fa.number(world.runCoins)
         textBold.color = Color.WHITE
@@ -326,6 +338,66 @@ class HudRenderer {
         stroke.color = 0xAAFF7043.toInt()
         val redlineX = barLeft + (barRight - barLeft) * 0.86f
         canvas.drawLine(redlineX, barTop - barHeight * 0.25f, redlineX, barTop + barHeight * 1.25f, stroke)
+    }
+
+    /**
+     * Material chip under the speedometer.  Only appears on special surfaces so
+     * the player gets instant feedback for bridges, ice, water and mud without
+     * covering the pedal sliders.
+     */
+    private fun drawSurfaceChip(canvas: Canvas, world: GameWorld, height: Float, pad: Float) {
+        val kind = world.terrain.surfaceKindAt(world.car.x + 0.9f)
+        if (kind == SurfaceKind.GROUND) return
+        val accent = when (kind) {
+            SurfaceKind.BRIDGE -> 0xFFD9A066.toInt()
+            SurfaceKind.ICE -> 0xFFBFE9FF.toInt()
+            SurfaceKind.WATER -> 0xFF57B6EF.toInt()
+            SurfaceKind.MUD -> 0xFFB98154.toInt()
+            else -> GOLD
+        }
+        val title = when (kind) {
+            SurfaceKind.BRIDGE -> Loc.pick("پل چوبی", "Wooden bridge")
+            SurfaceKind.ICE -> Loc.pick("یخ لیز", "Ice sheet")
+            SurfaceKind.WATER -> Loc.pick("آب", "Water")
+            SurfaceKind.MUD -> Loc.pick("گِل", "Mud")
+            else -> ""
+        }
+        val hint = when (kind) {
+            SurfaceKind.BRIDGE -> Loc.pick("چسبندگی خوب", "Strong grip")
+            SurfaceKind.ICE -> Loc.pick("فرمان کم، مراقب باش", "Low grip, easy does it")
+            SurfaceKind.WATER -> Loc.pick("کشش آب", "Water drag")
+            SurfaceKind.MUD -> Loc.pick("کندی و کشش کم", "Slow and slippery")
+            else -> ""
+        }
+        val chipHeight = height * 0.062f
+        val chipWidth = height * 0.292f
+        val left = pad
+        val top = pad + height * 0.200f
+        val slide = (world.elapsed * 6f).coerceIn(0f, 1f)
+        val eased = slide * slide * (3f - 2f * slide)
+        val x = left - (1f - eased) * height * 0.03f
+        rect.set(x, top, x + chipWidth, top + chipHeight)
+        fill.shader = null
+        fill.color = 0xD90B141C.toInt()
+        canvas.drawRoundRect(rect, chipHeight * 0.34f, chipHeight * 0.34f, fill)
+        stroke.style = Paint.Style.STROKE
+        stroke.strokeWidth = max(1.6f, height * 0.002f)
+        stroke.color = withAlpha(accent, 0xAA)
+        canvas.drawRoundRect(rect, chipHeight * 0.34f, chipHeight * 0.34f, stroke)
+        fill.color = withAlpha(accent, 0xCC)
+        canvas.drawCircle(x + chipHeight * 0.42f, top + chipHeight * 0.50f, chipHeight * 0.20f, fill)
+        fill.color = 0x66FFFFFF
+        canvas.drawCircle(x + chipHeight * 0.37f, top + chipHeight * 0.43f, chipHeight * 0.07f, fill)
+        textBold.textAlign = Paint.Align.LEFT
+        textBold.textSize = chipHeight * 0.34f
+        textBold.color = Color.WHITE
+        fitText(textBold, Fa.text(title), chipWidth * 0.62f, chipHeight * 0.34f, chipHeight * 0.22f)
+        canvas.drawText(Fa.text(title), x + chipHeight * 0.76f, top + chipHeight * 0.43f, textBold)
+        text.textAlign = Paint.Align.LEFT
+        text.textSize = chipHeight * 0.22f
+        text.color = withAlpha(accent, 0xDD)
+        fitText(text, Fa.text(hint), chipWidth * 0.70f, chipHeight * 0.22f, chipHeight * 0.14f)
+        canvas.drawText(Fa.text(hint), x + chipHeight * 0.76f, top + chipHeight * 0.76f, text)
     }
 
     private fun drawPauseButton(canvas: Canvas, r: RectF, height: Float) {
@@ -581,8 +653,9 @@ class HudRenderer {
         val angle = world.car.angle.coerceIn(-maxAngle, maxAngle)
         val markerX = cx - (angle / maxAngle) * half
         val safe = abs(angle) < 0.20f
-        fill.color = withAlpha(if (safe) MINT else GOLD, 0x33)
-        canvas.drawCircle(markerX, barY, panelH * 0.17f, fill)
+        val pulse = 0.5f + 0.5f * sin(world.elapsed * 8f)
+        fill.color = withAlpha(if (safe) MINT else GOLD, (0x22 + (pulse * 0x22).toInt()))
+        canvas.drawCircle(markerX, barY, panelH * (0.15f + pulse * 0.055f), fill)
         fill.color = if (safe) MINT else GOLD
         canvas.drawCircle(markerX, barY, panelH * 0.075f, fill)
 

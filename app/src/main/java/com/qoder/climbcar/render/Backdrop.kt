@@ -34,6 +34,7 @@ class Backdrop {
     }
     private val ridgePath = Path()
     private val ridgeTopPath = Path()
+    private val mesaPath = Path()
     private val path = Path()
     private val rect = RectF()
 
@@ -80,6 +81,8 @@ class Backdrop {
         drawSun(canvas, biome, palette, width, height, time, bandCount)
         drawCloudDeck(canvas, palette, width, height, time, cameraX, bandCount, detailScale)
         drawBirds(canvas, biome, width, height, time, detailScale)
+        if (biome == Biome.DESERT) drawMesas(canvas, palette, width, height, cameraX, detailScale)
+        if (biome == Biome.MEADOW) drawTurbines(canvas, palette, width, height, time, cameraX, detailScale)
         drawRidges(canvas, biome, palette, width, height, cameraX, bandCount, detailScale)
         drawHorizonHaze(canvas, biome, palette, width, height, time)
     }
@@ -330,6 +333,107 @@ class Backdrop {
         path.quadTo(x - size * 0.42f, y - size * 0.72f - flap, x, y)
         path.quadTo(x + size * 0.42f, y - size * 0.72f - flap, x + size, y)
         canvas.drawPath(path, stroke)
+    }
+
+    /**
+     * Flat-topped desert buttes on the far horizon.  They sit behind the ridge
+     * bands with their own slow parallax and sunlit cap rock, so the desert reads
+     * as a wide canyon instead of generic rounded hills.
+     */
+    private fun drawMesas(
+        canvas: Canvas,
+        palette: SkyPalette,
+        width: Float,
+        height: Float,
+        cameraX: Float,
+        detail: Float
+    ) {
+        val horizon = height * Atmosphere.horizonFraction(Biome.DESERT)
+        val count = if (detail > 1.1f) 4 else 3
+        for (i in 0 until count) {
+            val seed = hash01(i * 4.73f + 1.9f)
+            val seed2 = hash01(i * 8.11f + 4.6f)
+            val span = width * (0.14f + seed * 0.13f)
+            val parallax = cameraX * (0.004f + i * 0.0022f)
+            val x = ((seed * (width + span * 2f) - parallax) % (width + span * 2f) + width + span * 2f) %
+                (width + span * 2f) - span
+            val baseY = horizon + height * (0.014f + i * 0.006f)
+            val topY = baseY - height * (0.085f + seed2 * 0.085f)
+            val shoulder = span * (0.16f + seed2 * 0.10f)
+
+            mesaPath.reset()
+            mesaPath.moveTo(x, baseY)
+            mesaPath.lineTo(x + shoulder * 0.55f, baseY - (baseY - topY) * 0.42f)
+            mesaPath.lineTo(x + shoulder, topY + height * 0.010f)
+            mesaPath.lineTo(x + span * 0.62f, topY)
+            mesaPath.lineTo(x + span * 0.72f, topY - height * 0.008f)
+            mesaPath.lineTo(x + span * 0.92f, topY - height * 0.004f)
+            mesaPath.lineTo(x + span - shoulder, topY + height * 0.012f)
+            mesaPath.lineTo(x + span - shoulder * 0.45f, baseY - (baseY - topY) * 0.48f)
+            mesaPath.lineTo(x + span, baseY)
+            mesaPath.close()
+
+            fill.shader = null
+            fill.color = withAlpha(
+                Atmosphere.mix(palette.ridgeFar, palette.ridgeNear, 0.25f + i * 0.14f),
+                150 + i * 22
+            )
+            canvas.drawPath(mesaPath, fill)
+
+            // Sunlit cap and two horizontal strata seams.
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeCap = Paint.Cap.ROUND
+            stroke.strokeWidth = maxOf(1.2f, height * 0.0032f)
+            stroke.color = withAlpha(palette.sun, 70)
+            canvas.drawLine(x + span * 0.60f, topY + 0.5f, x + span * 0.93f, topY + 0.5f, stroke)
+            stroke.strokeWidth = maxOf(1f, height * 0.0018f)
+            stroke.color = withAlpha(palette.ridgeNear, 80)
+            for (band in 1..2) {
+                val by = topY + (baseY - topY) * (0.35f + band * 0.24f)
+                canvas.drawLine(x + span * 0.14f, by, x + span * 0.86f, by, stroke)
+            }
+        }
+    }
+
+    /** Two slow-spinning meadow wind turbines on the far ridge line. */
+    private fun drawTurbines(
+        canvas: Canvas,
+        palette: SkyPalette,
+        width: Float,
+        height: Float,
+        time: Float,
+        cameraX: Float,
+        detail: Float
+    ) {
+        if (detail < 0.7f) return
+        val horizon = height * Atmosphere.horizonFraction(Biome.MEADOW)
+        val count = if (detail > 1.05f) 3 else 2
+        for (i in 0 until count) {
+            val seed = hash01(i * 5.1f + 2.4f)
+            val towerH = height * (0.060f + seed * 0.030f)
+            val span = width * 1.4f
+            val x = ((seed * span - cameraX * (0.016f + i * 0.003f)) % span + span) % span - width * 0.2f
+            if (x < -height * 0.1f || x > width + height * 0.1f) continue
+            val baseY = horizon - height * (0.030f + seed * 0.014f)
+            val topY = baseY - towerH
+            val towerColor = withAlpha(Atmosphere.mix(palette.ridgeNear, palette.ridgeFar, 0.25f), 180)
+            stroke.style = Paint.Style.STROKE
+            stroke.strokeCap = Paint.Cap.ROUND
+            stroke.strokeWidth = maxOf(1.5f, height * 0.0038f)
+            stroke.color = towerColor
+            canvas.drawLine(x, baseY, x, topY, stroke)
+            canvas.drawCircle(x, topY, height * 0.0045f, stroke)
+
+            val hubAngle = time * (0.55f + seed * 0.35f) + i * 1.7f
+            val bladeLen = towerH * 0.52f
+            stroke.strokeWidth = maxOf(1.4f, height * 0.0032f)
+            for (blade in 0 until 3) {
+                val a = hubAngle + blade * (2.0 * PI / 3.0)
+                val bx = x + cos(a).toFloat() * bladeLen
+                val by = topY + sin(a).toFloat() * bladeLen
+                canvas.drawLine(x, topY, bx, by, stroke)
+            }
+        }
     }
 
     private fun drawRidges(

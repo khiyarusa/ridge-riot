@@ -83,6 +83,7 @@ class GameRenderer {
     private val rect = RectF()
 
     private val backdrop = Backdrop()
+    private val foreground = Foreground()
     private val carArtist = CarArtist()
 
     private var vignetteShader: RadialGradient? = null
@@ -171,6 +172,10 @@ class GameRenderer {
         backdrop.drawColorGrade(canvas, biome, width, height, quality.gradeStrength)
         backdrop.drawWeather(canvas, biome, width, height, time, quality.weatherScale)
         if (quality.extraEffects) drawSpeedLines(canvas, world, width, height)
+        foreground.draw(
+            canvas, biome, width, height, time, world.cameraX,
+            quality.detailScale * if (world.state == GameState.RUNNING) 1f else 0.8f
+        )
         drawVignette(canvas, width, height)
 
         drawHud(canvas, world, width, height, gas, brake)
