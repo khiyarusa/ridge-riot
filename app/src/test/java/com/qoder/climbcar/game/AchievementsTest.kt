@@ -37,7 +37,7 @@ class AchievementsTest {
             totalAirTime = 61f,
             totalJumps = 52,
             totalFlips = 11,
-            carsOwned = 5,
+            carsOwned = 12,
             goalsCompleted = 3,
             topSpeedKmh = 81f
         )
